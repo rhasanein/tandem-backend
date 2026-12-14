@@ -14,12 +14,39 @@ import {adminDb, newUserWithProfile, TestUser} from "./helpers";
 const users: TestUser[] = [];
 afterAll(() => Promise.all(users.map((u) => u.close())));
 
+/**
+ * Wraps a user's `call` the way a real app should: when the backend says
+ * `aborted` (too much contention, nothing was written), wait a random
+ * moment and try again. Random "jitter" stops every client from retrying
+ * at the same instant and colliding again.
+ * @param {TestUser} user The user to wrap.
+ * @return {TestUser} The same user, with a retrying `call`.
+ */
+function withRetry(user: TestUser): TestUser {
+  const call = user.call.bind(user);
+  return {
+    ...user,
+    call: async <T>(name: string, data?: unknown): Promise<T> => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await call<T>(name, data);
+        } catch (err) {
+          const aborted = (err as {code?: string}).code === "functions/aborted";
+          if (!aborted || attempt === 5) throw err;
+          const delayMs = Math.random() * 200 * attempt;
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+    },
+  };
+}
+
 const makeUsers = async (n: number, prefix = "User") => {
   const created = await Promise.all(
     Array.from({length: n}, (_, i) => newUserWithProfile(`${prefix}${i}`))
   );
   users.push(...created);
-  return created;
+  return created.map(withRetry);
 };
 
 const fulfilled = <T>(results: PromiseSettledResult<T>[]) =>
@@ -56,7 +83,7 @@ async function expectMemberCountConsistent(groupId: string) {
   expect(group.get("memberCount")).toBe(members.size);
 }
 
-describe("joining under contention", () => {
+describe("joining under contention", {timeout: 60_000}, () => {
   it("a single-use invite admits exactly one of 8 simultaneous joiners",
     async () => {
       const {owner, groupId} = await newGroup();
@@ -151,7 +178,7 @@ describe("joining under contention", () => {
   });
 });
 
-describe("bucket list under contention", () => {
+describe("bucket list under contention", {timeout: 60_000}, () => {
   it("6 members completing one item at once log exactly one entry",
     async () => {
       const {owner, groupId} = await newGroup();
@@ -209,7 +236,7 @@ describe("bucket list under contention", () => {
   });
 });
 
-describe("memories under contention", () => {
+describe("memories under contention", {timeout: 60_000}, () => {
   it("retrying createMemory in parallel makes one memory", async () => {
     const {owner, groupId} = await newGroup();
     const photoPath =
