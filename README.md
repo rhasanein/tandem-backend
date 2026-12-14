@@ -8,3 +8,7 @@ UI Development on Figma: https://www.figma.com/design/rt0gEEW3a0dtWleSUUn796/Tan
 
 
 
+
+## Origin
+
+This repository continues [StevenLe2012/tandem](https://github.com/StevenLe2012/tandem), the React Native app our team built, with its full commit history. The original app commits keep their original authors. The Firebase backend (`tandem-backend/`, security rules, tests and CI) is my extension of it.
