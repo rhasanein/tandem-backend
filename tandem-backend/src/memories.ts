@@ -4,6 +4,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
+import {runTransaction} from "./transactions";
 import {requireRole} from "./membership";
 import {
   optionalString,
@@ -68,7 +69,7 @@ export const createMemory = onCall(async (request) => {
     .slice(0, 20);
   const memoryRef = db.doc(`groups/${groupId}/memories/${memoryId}`);
 
-  return db.runTransaction(async (tx) => {
+  return runTransaction(async (tx) => {
     const me = await requireRole(tx, groupId, uid);
     const existing = await tx.get(memoryRef);
     let itemTitle: string | null = null;

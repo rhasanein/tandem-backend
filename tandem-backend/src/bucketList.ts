@@ -2,6 +2,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
+import {runTransaction} from "./transactions";
 import {requireRole} from "./membership";
 import {requireAuth, requireObject, requireString} from "./validation";
 
@@ -24,7 +25,7 @@ export const addBucketItem = onCall(async (request) => {
   const personal = data.personal === true;
 
   const itemRef = db.collection(`groups/${groupId}/items`).doc();
-  await db.runTransaction(async (tx) => {
+  await runTransaction(async (tx) => {
     const me = await requireRole(tx, groupId, uid);
     tx.create(itemRef, {
       title,
@@ -62,7 +63,7 @@ export const completeBucketItem = onCall(async (request) => {
   const groupId = requireString(data, "groupId", 128);
   const itemId = requireString(data, "itemId", 128);
 
-  return db.runTransaction(async (tx) => {
+  return runTransaction(async (tx) => {
     const me = await requireRole(tx, groupId, uid);
     const itemRef = db.doc(`groups/${groupId}/items/${itemId}`);
     const item = await tx.get(itemRef);

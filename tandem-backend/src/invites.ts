@@ -2,6 +2,7 @@ import {randomInt} from "node:crypto";
 import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {db} from "./admin";
+import {runTransaction} from "./transactions";
 import {
   MAX_GROUP_SIZE,
   memberRef,
@@ -48,7 +49,7 @@ export const createInvite = onCall(async (request) => {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateInviteCode();
     try {
-      await db.runTransaction(async (tx) => {
+      await runTransaction(async (tx) => {
         await requireRole(tx, groupId, uid, ["owner"]);
         tx.create(db.doc(`invites/${code}`), {
           groupId,
@@ -83,7 +84,7 @@ export const joinGroup = onCall(async (request) => {
   const data = requireObject(request.data);
   const code = requireString(data, "code", 32).toUpperCase();
 
-  return db.runTransaction(async (tx) => {
+  return runTransaction(async (tx) => {
     const inviteRef = db.doc(`invites/${code}`);
     const invite = await tx.get(inviteRef);
     if (!invite.exists) {
