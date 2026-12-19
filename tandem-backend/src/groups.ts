@@ -1,6 +1,7 @@
 import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {db} from "./admin";
+import {runTransaction} from "./transactions";
 import {memberRef, requireProfileName, requireRole} from "./membership";
 import {requireAuth, requireObject, requireString} from "./validation";
 
@@ -19,7 +20,7 @@ export const createGroup = onCall(async (request) => {
   const name = requireString(data, "name", GROUP_NAME_MAX);
 
   const groupRef = db.collection("groups").doc();
-  await db.runTransaction(async (tx) => {
+  await runTransaction(async (tx) => {
     const firstName = await requireProfileName(tx, uid);
     tx.create(groupRef, {
       name,
@@ -48,7 +49,7 @@ export const removeMember = onCall(async (request) => {
   const groupId = requireString(data, "groupId", 128);
   const targetUid = requireString(data, "uid", 128);
 
-  await db.runTransaction(async (tx) => {
+  await runTransaction(async (tx) => {
     await requireRole(tx, groupId, uid, ["owner"]);
     const target = await tx.get(memberRef(groupId, targetUid));
     if (!target.exists) {
