@@ -1,0 +1,57 @@
+import { httpsCallable } from 'firebase/functions';
+import { collection, doc } from 'firebase/firestore';
+import { ref, uploadBytes } from 'firebase/storage';
+import { auth, db, functions, storage } from './firebase';
+import { withRetry } from './retry';
+
+/** Every write goes through one of these Cloud Functions. */
+function callable<Input, Output>(name: string) {
+  const fn = httpsCallable<Input, Output>(functions, name);
+  return (input: Input) => withRetry(async () => (await fn(input)).data);
+}
+
+export const createProfile = callable<{ firstName: string }, { uid: string }>('createProfile');
+
+export const createGroup = callable<{ name: string }, { groupId: string }>('createGroup');
+
+export const createInvite = callable<{ groupId: string }, { code: string; expiresAt: string }>(
+  'createInvite'
+);
+
+export const joinGroup = callable<{ code: string }, { groupId: string; alreadyMember: boolean }>(
+  'joinGroup'
+);
+
+export const addBucketItem = callable<
+  { groupId: string; title: string; personal?: boolean },
+  { itemId: string }
+>('addBucketItem');
+
+export const completeBucketItem = callable<
+  { groupId: string; itemId: string },
+  { alreadyCompleted: boolean }
+>('completeBucketItem');
+
+export const createMemory = callable<
+  { groupId: string; photoPath: string; itemId?: string },
+  { memoryId: string; alreadyExists: boolean }
+>('createMemory');
+
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+};
+
+/** Uploads a photo to the caller's folder in the group and returns its path. */
+export async function uploadPhoto(groupId: string, uri: string): Promise<string> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Not signed in');
+  const blob = await (await fetch(uri)).blob();
+  const contentType = EXTENSIONS[blob.type] ? blob.type : 'image/jpeg';
+  const name = doc(collection(db, 'ids')).id;
+  const path = `groups/${groupId}/uploads/${uid}/${name}.${EXTENSIONS[contentType]}`;
+  await uploadBytes(ref(storage, path), blob, { contentType });
+  return path;
+}
