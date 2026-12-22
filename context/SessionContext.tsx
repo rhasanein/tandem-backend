@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collectionGroup, doc, onSnapshot, query, Timestamp, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import type { Role } from '@/lib/roles';
 
 export interface Profile {
   firstName: string;
@@ -10,7 +11,7 @@ export interface Profile {
 
 export interface Membership {
   groupId: string;
-  role: 'owner' | 'admin' | 'member';
+  role: Role;
   joinedAt: Timestamp;
 }
 
@@ -21,6 +22,8 @@ interface Session {
   profile: Profile | null;
   /** The app shows one group at a time: the one they joined last. */
   membership: Membership | null;
+  /** Looks up their group again, for when they've lost access to it. */
+  recheckMembership: () => void;
 }
 
 const SessionContext = createContext<Session | undefined>(undefined);
@@ -30,6 +33,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // `undefined` means still loading, `null` means there isn't one.
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [membership, setMembership] = useState<Membership | null | undefined>(undefined);
+  const [checks, setChecks] = useState(0);
 
   useEffect(
     () =>
@@ -45,12 +49,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const uid = user?.uid;
   useEffect(() => {
     if (!uid) return;
-    const stopProfile = onSnapshot(
+    return onSnapshot(
       doc(db, 'users', uid),
       (snap) => setProfile(snap.exists() ? (snap.data() as Profile) : null),
       (err) => console.warn('profile listener stopped', err.code)
     );
-    const stopMembership = onSnapshot(
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
       query(collectionGroup(db, 'members'), where('uid', '==', uid)),
       (snap) => {
         const all = snap.docs.map((d) => ({
@@ -63,18 +71,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('membership listener stopped', err.code)
     );
-    return () => {
-      stopProfile();
-      stopMembership();
-    };
-  }, [uid]);
+  }, [uid, checks]);
+
+  const recheckMembership = useCallback(() => {
+    setMembership(undefined);
+    setChecks((n) => n + 1);
+  }, []);
 
   const ready =
     user === null || (user !== undefined && profile !== undefined && membership !== undefined);
 
   return (
     <SessionContext.Provider
-      value={{ ready, user: user ?? null, profile: profile ?? null, membership: membership ?? null }}
+      value={{
+        ready,
+        user: user ?? null,
+        profile: profile ?? null,
+        membership: membership ?? null,
+        recheckMembership,
+      }}
     >
       {children}
     </SessionContext.Provider>
@@ -90,7 +105,7 @@ export function useSession() {
 }
 
 /** Where someone belongs, based on how far through sign-up they got. */
-export function homeRoute({ user, profile, membership }: Session) {
+export function homeRoute({ user, profile, membership }: Pick<Session, 'user' | 'profile' | 'membership'>) {
   if (!user) return '/entry/login' as const;
   if (!profile) return '/entry/signup' as const;
   if (!membership) return '/entry/signup/join-friendgroup' as const;
