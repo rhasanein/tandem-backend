@@ -181,4 +181,30 @@ describe("removeMember", () => {
     ).toBe(false);
     await Promise.all([owner.close(), a.close(), b.close()]);
   });
+
+  it("stops a removed member from rejoining with an old invite", async () => {
+    const owner = await newUserWithProfile();
+    const {groupId} = await owner.call<{groupId: string}>("createGroup", {
+      name: "Team",
+    });
+    const invite = async () =>
+      (await owner.call<{code: string}>("createInvite", {groupId})).code;
+    const oldCode = await invite();
+    const friend = await newUserWithProfile();
+    await friend.call("joinGroup", {code: oldCode});
+    await owner.call("removeMember", {groupId, uid: friend.uid});
+
+    await expect(
+      friend.call("joinGroup", {code: oldCode})
+    ).rejects.toMatchObject({code: "functions/permission-denied"});
+
+    // The old code still works for everyone else, and a new one lets the
+    // removed person back in.
+    const other = await newUserWithProfile();
+    await other.call("joinGroup", {code: oldCode});
+    await friend.call("joinGroup", {code: await invite()});
+    const group = await adminDb.doc(`groups/${groupId}`).get();
+    expect(group.get("memberCount")).toBe(3);
+    await Promise.all([owner.close(), friend.close(), other.close()]);
+  });
 });
