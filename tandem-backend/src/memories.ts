@@ -5,7 +5,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
 import {runTransaction} from "./transactions";
-import {requirePermission} from "./membership";
+import {memberRef, requirePermission} from "./membership";
 import {
   optionalString,
   requireAuth,
@@ -104,3 +104,97 @@ export const createMemory = onCall(async (request) => {
     return {memoryId, alreadyExists: false};
   });
 });
+
+/** How long a photo link works. Long enough to load a feed, not to share. */
+export const PHOTO_URL_TTL_MS = 10 * 60 * 1000;
+export const MAX_PHOTO_URLS = 30;
+
+/**
+ * Returns short-lived links to memory photos. Members only.
+ *
+ * storage.rules blocks reading photos directly, because the links that gives
+ * out (`getDownloadURL`) never expire and skip the rules, so someone who was
+ * removed could keep using them. Here membership is checked every time, and
+ * a link that was already given out stops working after 10 minutes.
+ *
+ * Takes memory IDs instead of paths, so it can't be used to open any file.
+ * Memories that don't exist are left out.
+ */
+export const getPhotoUrls = onCall(async (request) => {
+  const uid = requireAuth(request.auth);
+  const data = requireObject(request.data);
+  const groupId = requireString(data, "groupId", 128);
+  const memoryIds = parseMemoryIds(data.memoryIds);
+
+  const [member, ...memories] = await db.getAll(
+    memberRef(groupId, uid),
+    ...memoryIds.map((id) => db.doc(`groups/${groupId}/memories/${id}`))
+  );
+  if (!member.exists) {
+    throw new HttpsError("not-found", "Group not found.");
+  }
+
+  const expiresAt = Date.now() + PHOTO_URL_TTL_MS;
+  const urls = await Promise.all(
+    memories.filter((memory) => memory.exists).map(async (memory) => [
+      memory.id,
+      await photoUrl(
+        memory.get("photoPath") as string,
+        expiresAt,
+        request.rawRequest.hostname
+      ),
+    ])
+  );
+  return {
+    urls: Object.fromEntries(urls) as Record<string, string>,
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
+});
+
+/**
+ * Signs a link to one photo.
+ *
+ * The emulator has no key to sign with and doesn't check signatures, so
+ * there we return a plain link. It uses the host the app called us on, so
+ * it also works from a phone.
+ * @param {string} path The photo's path in Cloud Storage.
+ * @param {number} expires When the link stops working, in milliseconds.
+ * @param {string} host The host name of the request.
+ * @return {Promise<string>} The link.
+ */
+async function photoUrl(
+  path: string,
+  expires: number,
+  host: string
+): Promise<string> {
+  const bucket = getStorage().bucket();
+  const emulator = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  if (process.env.FUNCTIONS_EMULATOR === "true" && emulator) {
+    const port = emulator.split(":").pop();
+    return `http://${host}:${port}/${bucket.name}/${encodeURIComponent(path)}`;
+  }
+  const [url] = await bucket
+    .file(path)
+    .getSignedUrl({version: "v4", action: "read", expires});
+  return url;
+}
+
+/**
+ * Reads the list of memory IDs from the request.
+ * @param {unknown} value The raw value.
+ * @return {string[]} The IDs, without duplicates.
+ */
+function parseMemoryIds(value: unknown): string[] {
+  const valid =
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_PHOTO_URLS &&
+    value.every((id) => typeof id === "string" && /^[0-9a-f]{20}$/.test(id));
+  if (!valid) {
+    throw new HttpsError(
+      "invalid-argument",
+      `memoryIds must be a list of 1 to ${MAX_PHOTO_URLS} memory IDs.`
+    );
+  }
+  return [...new Set(value as string[])];
+}

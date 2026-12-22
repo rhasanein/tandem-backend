@@ -13,7 +13,9 @@ service firebase.storage {
 
     // Each member uploads into their own folder inside the group.
     match /groups/{groupId}/uploads/{uid}/{fileName} {
-      allow read: if isMember(groupId);
+      // Nobody reads photos directly. getPhotoUrls gives members links that
+      // expire. The ones from getDownloadURL don't, and they skip these rules.
+      allow read: if false;
       allow create: if isMember(groupId)
         && request.auth.uid == uid
         && resource == null

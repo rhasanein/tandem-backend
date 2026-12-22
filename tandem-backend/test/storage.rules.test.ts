@@ -4,7 +4,7 @@ import {
   RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {doc, setDoc} from "firebase/firestore";
-import {getBytes, ref, uploadBytes} from "firebase/storage";
+import {getBytes, getDownloadURL, ref, uploadBytes} from "firebase/storage";
 import {afterAll, beforeAll, describe, it} from "vitest";
 import {rulesEnv} from "./rulesEnv";
 
@@ -57,10 +57,14 @@ describe("storage rules", () => {
     ));
   it("uploaded photos can't be overwritten", () =>
     assertFails(upload("bob", `groups/${G}/uploads/bob/existing.jpg`)));
-  it("members can read photos", () =>
-    assertSucceeds(
-      getBytes(ref(storageAs("bob"), `groups/${G}/uploads/bob/existing.jpg`))
-    ));
+  it("even members can't read photos or make permanent links", async () => {
+    const photo = ref(
+      storageAs("bob"),
+      `groups/${G}/uploads/bob/existing.jpg`
+    );
+    await assertFails(getBytes(photo));
+    await assertFails(getDownloadURL(photo));
+  });
   it("outsiders can't read photos", () =>
     assertFails(
       getBytes(ref(storageAs("eve"), `groups/${G}/uploads/bob/existing.jpg`))

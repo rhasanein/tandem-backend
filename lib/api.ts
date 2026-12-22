@@ -37,6 +37,11 @@ export const createMemory = callable<
   { memoryId: string; alreadyExists: boolean }
 >('createMemory');
 
+export const getPhotoUrls = callable<
+  { groupId: string; memoryIds: string[] },
+  { urls: Record<string, string>; expiresAt: string }
+>('getPhotoUrls');
+
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
