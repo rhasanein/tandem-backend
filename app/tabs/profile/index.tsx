@@ -1,28 +1,17 @@
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import ErrorText from '@/components/ErrorText';
 import { useSubmit } from '@/components/useSubmit';
 import { useSession } from '@/context/SessionContext';
-import { createInvite } from '@/lib/api';
 import { auth } from '@/lib/firebase';
 import Colors from '../../../constants/Colors';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, profile, membership } = useSession();
-  const [code, setCode] = useState<string | null>(null);
-  const { busy, error, submit } = useSubmit();
-  // The backend checks this too. Hiding the button just avoids a dead end.
-  const canInvite = membership?.role === 'owner' || membership?.role === 'admin';
-
-  const getCode = () =>
-    submit(async () => {
-      if (!membership) return;
-      setCode((await createInvite({ groupId: membership.groupId })).code);
-    });
+  const { error, submit } = useSubmit();
 
   return (
     <View style={styles.container}>
@@ -43,21 +32,14 @@ export default function ProfileScreen() {
         <Text style={styles.label}>Group Role</Text>
         <Text style={styles.input}>{membership?.role}</Text>
       </View>
-      {canInvite && (
-        <View style={styles.infoRow}>
-          <Text style={styles.label}>Your Friend Group Code</Text>
-          {code ? (
-            <Text style={styles.code} selectable>
-              {code}
-            </Text>
-          ) : (
-            <TouchableOpacity onPress={getCode} disabled={busy} accessibilityRole="button">
-              <Text style={styles.code}>{busy ? 'Getting code...' : 'Get a code'}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
       <ErrorText>{error}</ErrorText>
+      <TouchableOpacity
+        style={styles.termsButton}
+        onPress={() => router.push('/tabs/profile/members')}
+        accessibilityRole="button"
+      >
+        <Text style={styles.termsButtonText}>Group Members + Invites</Text>
+      </TouchableOpacity>
       <TouchableOpacity style={styles.termsButton} onPress={() => router.push('/tabs/profile/terms')}>
         <Text style={styles.termsButtonText}>View Terms and Conditions</Text>
       </TouchableOpacity>
@@ -107,16 +89,6 @@ const styles = StyleSheet.create({
     color: '#222',
     flex: 1,
     marginLeft: 8,
-  },
-  code: {
-    fontSize: 16,
-    color: '#6B6054',
-    fontWeight: 'bold',
-    marginLeft: 8,
-    backgroundColor: '#E5DED8',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
   },
   termsButton: {
     backgroundColor: '#FFEFE8',
