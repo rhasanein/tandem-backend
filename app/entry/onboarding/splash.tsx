@@ -1,15 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { useRouter } from 'expo-router';
+import { homeRoute, useSession } from '@/context/SessionContext';
 
 export default function SplashScreen() {
   const router = useRouter();
 
+  const session = useSession();
+  const [shown, setShown] = useState(false);
+
   useEffect(() => {
-    setTimeout(() => {
-      router.replace('/entry/login');
-    }, 2000);
+    const timer = setTimeout(() => setShown(true), 2000);
+    return () => clearTimeout(timer);
   }, []);
+
+  const next = shown && session.ready ? homeRoute(session) : null;
+  useEffect(() => {
+    if (next) router.replace(next);
+  }, [next, router]);
 
   return (
     <View style={styles.container}>
