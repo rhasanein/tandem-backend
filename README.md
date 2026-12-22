@@ -37,16 +37,18 @@ flowchart LR
   Fn -- "transactions" --> FS
   Fn -- "check upload exists" --> GCS
   UI -- "reads (members only)" --> FR --> FS
-  UI -- "photo upload / download" --> SR --> GCS
+  UI -- "photo upload" --> SR --> GCS
+  UI -- "photo download (links from getPhotoUrls)" --> GCS
   SR -. "membership check" .-> FS
 ```
 
 **Writes go through functions, reads go straight to Firestore.** Every
 mutation is a callable Cloud Function that verifies the caller's ID token,
 validates input, checks their role, and writes in a transaction. Clients
-read directly from Firestore and Storage, and the security rules only allow
-members of a group to see that group's data. Photos are the one direct
-client write: they upload straight to Storage, guarded by `storage.rules`.
+read directly from Firestore, and the security rules only allow members of a
+group to see that group's data. Photos are the one direct client write: they
+upload straight to Storage, guarded by `storage.rules`. To see them, the app
+asks `getPhotoUrls` for links that expire.
 
 ### API
 
@@ -56,13 +58,16 @@ client write: they upload straight to Storage, guarded by `storage.rules`.
 | `createGroup` | users with a profile | group + owner membership, atomically |
 | `createInvite` | **owner**, admins | random 8-character code, 7-day expiry, optional `maxUses` |
 | `joinGroup` | users with a profile | redeems a code; checks expiry, uses and group size in one transaction |
-| `removeMember` | **owner**, admins | removes someone with a lower role; their old invite codes stop working for them |
+| `listInvites` | **owner**, admins | the codes that still work |
+| `revokeInvite` | **owner**, admins | cancels a code |
+| `removeMember` | **owner**, admins | removes someone with a lower role; old invite codes stop working for them, and the codes they made stop working for everyone |
 | `setMemberRole` | group **owner** | makes a member an admin, or an admin a member |
 | `transferOwnership` | group **owner** | hands the group over; the old owner becomes an admin, atomically |
-| `leaveGroup` | members (the owner transfers first) | leaves the group |
+| `leaveGroup` | members (the owner transfers first) | leaves the group; coming back takes a new invite |
 | `addBucketItem` | members | shared or personal item, plus a feed entry |
 | `completeBucketItem` | members (owner only for personal items) | marks it done and logs exactly one feed entry |
 | `createMemory` | members | turns an uploaded photo into a memory, plus a feed entry |
+| `getPhotoUrls` | members | links to up to 30 photos, good for 10 minutes |
 
 Full schema: [`docs/data-model.md`](docs/data-model.md).
 
@@ -74,7 +79,9 @@ Full schema: [`docs/data-model.md`](docs/data-model.md).
 | **All writes in callable functions; rules are read-only** | Validation and authorization live in tested TypeScript, and rules stay small. | Function latency, and no offline writes. |
 | **`groups/{id}/members/{uid}` is the single source of truth for access** | Functions (`requirePermission`), Firestore rules and Storage rules all check the same document. | Each rules check costs one document read. |
 | **Roles map to permissions in one table** (`PERMISSIONS` in `membership.ts`) | All the permissions are in one place, so they're easy to read and test. | One more layer than checking the role directly. |
-| **Removals are saved** | Without this, someone who was removed could rejoin with an old code. A new invite still lets them back in. | One extra read per join. They can still give an old code to someone else. |
+| **Leaving and removals are saved** | Without this, someone who was removed could rejoin with an old code, or leave first to avoid being removed. A new invite still lets them back in. | One extra read per join. They can still give someone else's code to a friend, until it's cancelled. |
+| **An invite only works while whoever made it can still invite** | It's checked when the code is used, so removing or demoting someone turns off all their codes without having to find them. | One more read per join. If an admin leaves, codes they already shared stop working. |
+| **Photo links expire** | Links from `getDownloadURL` never expire and skip the rules, so removed members could keep them. | The app has to ask for links, and one that was already given out works for up to 10 more minutes. |
 | **Transactions for read-check-write** (joins, role changes, completions, memories) | Two clients racing can't both pass a check like `uses < maxUses`. Proven by concurrency tests. | Contention on hot docs: about 1 write/s per group doc. |
 | **The change and its feed entry are written in the same transaction** | The activity feed can't miss or invent events. | Every feature has to remember to log. |
 | **Idempotent operations** (join twice, complete twice, retry `createMemory`) | Mobile networks retry, and duplicate taps happen. | Callers check `alreadyMember` / `alreadyCompleted` / `alreadyExists`. |

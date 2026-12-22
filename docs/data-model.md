@@ -68,7 +68,7 @@ it with `requirePermission()` and security rules check it with `exists()`.
 | Action                         | owner | admin             | member |
 | ------------------------------ | ----- | ----------------- | ------ |
 | add and complete items, memories | yes | yes               | yes    |
-| create invites                 | yes   | yes               | no     |
+| create, list and cancel invites | yes  | yes               | no     |
 | remove people                  | yes   | plain members only | no    |
 | change roles                   | yes   | no                | no     |
 | transfer ownership             | yes   | no                | no     |
@@ -82,11 +82,11 @@ transaction.
 
 | Field       | Type      | Notes                              |
 | ----------- | --------- | ---------------------------------- |
-| `removedBy` | uid       | the owner or admin who removed them |
+| `removedBy` | uid       | the owner or admin who removed them, or their own uid if they left |
 | `removedAt` | timestamp | server time                        |
 
-**Written by:** `removeMember`. **Read by:** functions only. `joinGroup`
-rejects a removed user if the invite was created before `removedAt`. A newer
+**Written by:** `removeMember`, `leaveGroup`. **Read by:** functions only.
+`joinGroup` rejects someone who left or was removed if the invite was created before `removedAt`. A newer
 invite works, so the owner or an admin can let them back in.
 
 ## invites/{code}
@@ -99,6 +99,10 @@ invite works, so the owner or an admin can let them back in.
 | `expiresAt` | timestamp     | 7 days after creation                    |
 | `maxUses`   | number \| null | null = unlimited                        |
 | `uses`      | number        | incremented in the join transaction      |
+| `revokedAt` | timestamp \| null | set by `revokeInvite`, with `revokedBy` |
+
+A code also stops working if whoever made it leaves, is removed, or can't
+invite anymore. `joinGroup` checks their member document.
 
 **Written and read by functions only.** Clients never read invites, so codes
 can't be listed. The code is the document ID: joining is a direct lookup, and
@@ -162,5 +166,6 @@ upload can only ever become one memory, and retries are safe.
 Uploaded straight from the app (no function in the middle). `storage.rules`
 allows it only if the uploader is a group member (checked against the
 Firestore member doc), the folder is their own, the file is an image under
-10 MB, and nothing is stored at that path yet. Members can read, and nobody
-can overwrite or delete.
+10 MB, and nothing is stored at that path yet. Nobody can read, overwrite or
+delete directly. Members get links from `getPhotoUrls`, which stop working after
+10 minutes.
