@@ -4,6 +4,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {db} from "./admin";
 import {runTransaction} from "./transactions";
 import {
+  creatorCanStillInvite,
   MAX_GROUP_SIZE,
   memberRef,
   requireProfileName,
@@ -59,6 +60,7 @@ export const createInvite = onCall(async (request) => {
           expiresAt,
           maxUses,
           uses: 0,
+          revokedAt: null,
         });
       });
       return {code, expiresAt: expiresAt.toDate().toISOString()};
@@ -72,18 +74,19 @@ export const createInvite = onCall(async (request) => {
 /**
  * Joins the group an invite code points to.
  *
- * Everything happens in one transaction: read the invite, the group, and the
- * caller's profile, membership and any past removal; check expiry, use count
- * and group size; then write the member doc and bump both counters. If two
- * people use the last slot of an invite at the same moment, Firestore runs
- * the transactions one after the other (or aborts and retries one), so the
- * second one sees the updated `uses` and is rejected. The counters can never
- * go past their limits.
+ * Everything happens in one transaction: read the invite, the group, whoever
+ * made the invite, and the caller's profile, membership and any past removal;
+ * check the invite still counts, its expiry, use count and the group size;
+ * then write the member doc and bump both counters. If two people use the
+ * last slot of an invite at the same moment, Firestore runs the transactions
+ * one after the other (or aborts and retries one), so the second one sees
+ * the updated `uses` and is rejected. The counters can never go
+ * past their limits.
  */
 export const joinGroup = onCall(async (request) => {
   const uid = requireAuth(request.auth);
   const data = requireObject(request.data);
-  const code = requireString(data, "code", 32).toUpperCase();
+  const code = parseCode(data);
 
   return runTransaction(async (tx) => {
     const inviteRef = db.doc(`invites/${code}`);
@@ -94,10 +97,11 @@ export const joinGroup = onCall(async (request) => {
     const groupId = invite.get("groupId") as string;
     const groupRef = db.doc(`groups/${groupId}`);
 
-    const [group, member, removal] = await tx.getAll(
+    const [group, member, removal, creator] = await tx.getAll(
       groupRef,
       memberRef(groupId, uid),
-      removalRef(groupId, uid)
+      removalRef(groupId, uid),
+      memberRef(groupId, invite.get("createdBy") as string)
     );
     const firstName = await requireProfileName(tx, uid);
 
@@ -113,7 +117,7 @@ export const joinGroup = onCall(async (request) => {
     if ((invite.get("expiresAt") as Timestamp).toMillis() < Date.now()) {
       throw new HttpsError("failed-precondition", "This invite has expired.");
     }
-    // If they were removed, only an invite created after that works.
+    // If they left or were removed, only an invite created after that works.
     if (
       removal.exists &&
       (invite.get("createdAt") as Timestamp).toMillis() <=
@@ -121,7 +125,13 @@ export const joinGroup = onCall(async (request) => {
     ) {
       throw new HttpsError(
         "permission-denied",
-        "You were removed from this group. Ask for a new invite."
+        "This invite is from before you left the group. Ask for a new one."
+      );
+    }
+    if (invite.get("revokedAt") || !creatorCanStillInvite(invite, creator)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This invite was cancelled. Ask for a new one."
       );
     }
     const maxUses = invite.get("maxUses") as number | null;
@@ -143,6 +153,106 @@ export const joinGroup = onCall(async (request) => {
     return {groupId, alreadyMember: false};
   });
 });
+
+/**
+ * Lists the group's invite codes that still work, so there's something to
+ * pick from when cancelling one. Owner and admins only.
+ */
+export const listInvites = onCall(async (request) => {
+  const uid = requireAuth(request.auth);
+  const data = requireObject(request.data);
+  const groupId = requireString(data, "groupId", 128);
+
+  return runTransaction(async (tx) => {
+    await requirePermission(tx, groupId, uid, "invite:manage");
+    const {docs} = await tx.get(
+      db.collection("invites")
+        .where("groupId", "==", groupId)
+        .where("expiresAt", ">", Timestamp.now())
+        .orderBy("expiresAt", "desc")
+    );
+    const creatorUids = new Set(
+      docs.map((invite) => invite.get("createdBy") as string)
+    );
+    const creators = new Map(
+      await Promise.all(
+        [...creatorUids].map(async (creatorUid) =>
+          [creatorUid, await tx.get(memberRef(groupId, creatorUid))] as const
+        )
+      )
+    );
+
+    const invites = docs.flatMap((invite) => {
+      const creator = creators.get(invite.get("createdBy"));
+      const maxUses = invite.get("maxUses") as number | null;
+      const uses = invite.get("uses") as number;
+      const usedUp = maxUses !== null && uses >= maxUses;
+      if (
+        !creator ||
+        !creatorCanStillInvite(invite, creator) ||
+        invite.get("revokedAt") ||
+        usedUp
+      ) {
+        return [];
+      }
+      return [{
+        code: invite.id,
+        createdByName: creator.get("firstName") as string,
+        expiresAt: (invite.get("expiresAt") as Timestamp)
+          .toDate()
+          .toISOString(),
+        maxUses,
+        uses,
+      }];
+    });
+    return {invites};
+  });
+});
+
+/**
+ * Cancels an invite code. Owner and admins only.
+ *
+ * The invite is marked instead of deleted, so whoever tries it is told it
+ * was cancelled. Cancelling twice is a no-op. A code from another group looks
+ * the same as one that doesn't exist, so this can't be used to test codes.
+ */
+export const revokeInvite = onCall(async (request) => {
+  const uid = requireAuth(request.auth);
+  const data = requireObject(request.data);
+  const groupId = requireString(data, "groupId", 128);
+  const code = parseCode(data);
+
+  await runTransaction(async (tx) => {
+    await requirePermission(tx, groupId, uid, "invite:manage");
+    const inviteRef = db.doc(`invites/${code}`);
+    const invite = await tx.get(inviteRef);
+    if (!invite.exists || invite.get("groupId") !== groupId) {
+      throw new HttpsError("not-found", "Invite code not found.");
+    }
+    if (!invite.get("revokedAt")) {
+      tx.update(inviteRef, {
+        revokedAt: FieldValue.serverTimestamp(),
+        revokedBy: uid,
+      });
+    }
+  });
+
+  return {revoked: code};
+});
+
+/**
+ * Reads the invite code from the request. Anything that couldn't be a code
+ * is "not found", since a character like "/" would break the document path.
+ * @param {Record<string, unknown>} data The request body.
+ * @return {string} The code in upper case.
+ */
+function parseCode(data: Record<string, unknown>): string {
+  const code = requireString(data, "code", 32).toUpperCase();
+  if (!/^[A-Z0-9]+$/.test(code)) {
+    throw new HttpsError("not-found", "Invite code not found.");
+  }
+  return code;
+}
 
 /**
  * Parses the optional maxUses field. Missing means unlimited.

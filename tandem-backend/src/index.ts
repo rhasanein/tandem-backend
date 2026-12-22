@@ -11,6 +11,11 @@ export {
   setMemberRole,
   transferOwnership,
 } from "./groups";
-export {createInvite, joinGroup} from "./invites";
+export {
+  createInvite,
+  joinGroup,
+  listInvites,
+  revokeInvite,
+} from "./invites";
 export {addBucketItem, completeBucketItem} from "./bucketList";
 export {createMemory} from "./memories";

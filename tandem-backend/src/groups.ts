@@ -149,7 +149,8 @@ export const transferOwnership = onCall(async (request) => {
 /**
  * Leaves a group. The owner has to transfer ownership first.
  *
- * They can come back with an old invite code, since they weren't removed.
+ * This is saved like a removal, so they need a new invite to come back.
+ * Otherwise someone could dodge being removed by leaving first.
  */
 export const leaveGroup = onCall(async (request) => {
   const uid = requireAuth(request.auth);
@@ -165,6 +166,10 @@ export const leaveGroup = onCall(async (request) => {
       );
     }
     tx.delete(memberRef(groupId, uid));
+    tx.set(removalRef(groupId, uid), {
+      removedBy: uid,
+      removedAt: FieldValue.serverTimestamp(),
+    });
     tx.update(db.doc(`groups/${groupId}`), {
       memberCount: FieldValue.increment(-1),
     });
