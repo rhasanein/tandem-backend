@@ -98,6 +98,20 @@ firebase emulators:start --project demo-tandem    # play with it; UI at http://1
 Tests use the `demo-tandem` project ID. Firebase guarantees that `demo-*`
 projects never touch real cloud resources.
 
+### Running the app
+
+```bash
+npm ci
+npm --prefix tandem-backend ci
+npm --prefix tandem-backend run build
+firebase emulators:start --project demo-tandem    # terminal 1
+npm run web                                       # terminal 2, or: npm run ios
+```
+
+With no config, the app connects to the local emulators, so you can sign up,
+create a group and invite a second browser window without a Firebase project.
+To use a phone or a real project, see [`.env.example`](.env.example).
+
 ### Tests
 
 | Suite | What it proves |
@@ -106,5 +120,7 @@ projects never touch real cloud resources.
 | `profiles` / `groups` / `roles` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
 | `firestore.rules` / `storage.rules` | what a malicious client could do by skipping our functions: it can't |
 | `concurrency` | invariants hold when 5–10 clients hit the same documents at once. Workers are warmed up first so the calls really race |
+
+The app has its own unit tests (`npm test`) and type check (`npm run typecheck`).
 
 CI ([`.github/workflows/backend.yml`](.github/workflows/backend.yml)) runs lint, type-checking and the full suite on every push and pull request that touches the backend.
