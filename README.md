@@ -54,9 +54,12 @@ client write: they upload straight to Storage, guarded by `storage.rules`.
 | --- | --- | --- |
 | `createProfile` | any signed-in user | creates `users/{uid}`, never overwrites |
 | `createGroup` | users with a profile | group + owner membership, atomically |
-| `createInvite` | group **owner** | random 8-character code, 7-day expiry, optional `maxUses` |
+| `createInvite` | **owner**, admins | random 8-character code, 7-day expiry, optional `maxUses` |
 | `joinGroup` | users with a profile | redeems a code; checks expiry, uses and group size in one transaction |
-| `removeMember` | group **owner** | removes a member (never the owner) |
+| `removeMember` | **owner**, admins | removes someone with a lower role; their old invite codes stop working for them |
+| `setMemberRole` | group **owner** | makes a member an admin, or an admin a member |
+| `transferOwnership` | group **owner** | hands the group over; the old owner becomes an admin, atomically |
+| `leaveGroup` | members (the owner transfers first) | leaves the group |
 | `addBucketItem` | members | shared or personal item, plus a feed entry |
 | `completeBucketItem` | members (owner only for personal items) | marks it done and logs exactly one feed entry |
 | `createMemory` | members | turns an uploaded photo into a memory, plus a feed entry |
@@ -69,8 +72,10 @@ Full schema: [`docs/data-model.md`](docs/data-model.md).
 | --- | --- | --- |
 | **Identity comes from the ID token, never from request data** | A client can put any uid in a request body. A verified token can't be forged. | None worth having. |
 | **All writes in callable functions; rules are read-only** | Validation and authorization live in tested TypeScript, and rules stay small. | Function latency, and no offline writes. |
-| **`groups/{id}/members/{uid}` is the single source of truth for access** | Functions (`requireRole`), Firestore rules and Storage rules all check the same document. | Each rules check costs one document read. |
-| **Transactions for read-check-write** (joins, completions, memories) | Two clients racing can't both pass a check like `uses < maxUses`. Proven by concurrency tests. | Contention on hot docs: about 1 write/s per group doc. |
+| **`groups/{id}/members/{uid}` is the single source of truth for access** | Functions (`requirePermission`), Firestore rules and Storage rules all check the same document. | Each rules check costs one document read. |
+| **Roles map to permissions in one table** (`PERMISSIONS` in `membership.ts`) | All the permissions are in one place, so they're easy to read and test. | One more layer than checking the role directly. |
+| **Removals are saved** | Without this, someone who was removed could rejoin with an old code. A new invite still lets them back in. | One extra read per join. They can still give an old code to someone else. |
+| **Transactions for read-check-write** (joins, role changes, completions, memories) | Two clients racing can't both pass a check like `uses < maxUses`. Proven by concurrency tests. | Contention on hot docs: about 1 write/s per group doc. |
 | **The change and its feed entry are written in the same transaction** | The activity feed can't miss or invent events. | Every feature has to remember to log. |
 | **Idempotent operations** (join twice, complete twice, retry `createMemory`) | Mobile networks retry, and duplicate taps happen. | Callers check `alreadyMember` / `alreadyCompleted` / `alreadyExists`. |
 | **`create()` and deterministic IDs** (uid, invite code, `sha256(photoPath)`) | Uniqueness is enforced by Firestore, not by "check then write". | IDs carry meaning, so changing the scheme means a migration. |
@@ -98,8 +103,8 @@ projects never touch real cloud resources.
 | Suite | What it proves |
 | --- | --- |
 | `*.unit.test.ts` | input validation, with no emulator needed |
-| `profiles` / `groups` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
+| `profiles` / `groups` / `roles` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
 | `firestore.rules` / `storage.rules` | what a malicious client could do by skipping our functions: it can't |
-| `concurrency` | invariants hold when 5–10 clients hit the same documents at once |
+| `concurrency` | invariants hold when 5–10 clients hit the same documents at once. Workers are warmed up first so the calls really race |
 
 CI ([`.github/workflows/backend.yml`](.github/workflows/backend.yml)) runs lint, type-checking and the full suite on every push and pull request that touches the backend.

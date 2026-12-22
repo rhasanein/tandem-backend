@@ -5,6 +5,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collectionGroup,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -78,6 +79,10 @@ describe("groups", () => {
       uid: "bob",
       role: "owner",
     })));
+  it("removal records are hidden, even from members", () =>
+    assertFails(getDoc(doc(as("bob"), `groups/${G}/removals/eve`))));
+  it("a removed user can't delete their own removal record", () =>
+    assertFails(deleteDoc(doc(as("eve"), `groups/${G}/removals/eve`))));
   it("collection-group query for someone else's groups fails", () =>
     assertFails(getDocs(query(collectionGroup(as("eve"), "members"),
       where("uid", "==", "bob")))));

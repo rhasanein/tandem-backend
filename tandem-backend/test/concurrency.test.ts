@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {afterAll, describe, expect, it} from "vitest";
+import {afterAll, beforeAll, describe, expect, it} from "vitest";
 import {adminDb, newUserWithProfile, TestUser} from "./helpers";
 
 /**
@@ -10,6 +10,39 @@ import {adminDb, newUserWithProfile, TestUser} from "./helpers";
  * separate HTTP requests racing through the Functions emulator into the
  * Firestore emulator, the same shape of traffic as several phones.
  */
+
+/**
+ * Warms up the emulator before the race tests.
+ *
+ * Cold workers start at different times, so the calls reached Firestore one
+ * by one and never really raced. Some tests passed even with transactions
+ * removed. Each call here has to reach Firestore, so the connection is open
+ * too. It uses its own group, so it doesn't affect the tests.
+ */
+beforeAll(async () => {
+  const warmer = await newUserWithProfile("Warmer");
+  const {groupId} = await warmer.call<{groupId: string}>("createGroup", {
+    name: "Warm-up",
+  });
+  const photoPath = `groups/${groupId}/uploads/${warmer.uid}/warm.jpg`;
+  await warmer.upload(photoPath, new Uint8Array([1]), "image/jpeg");
+
+  // [function, most simultaneous calls in any test, input]
+  const warmups: [string, number, object][] = [
+    ["joinGroup", 10, {code: "WARMUP"}],
+    ["removeMember", 7, {groupId, uid: "nobody"}],
+    ["transferOwnership", 5, {groupId, uid: "nobody"}],
+    ["leaveGroup", 4, {groupId}],
+    ["completeBucketItem", 6, {groupId, itemId: "nothing"}],
+    ["createMemory", 4, {groupId, photoPath}],
+  ];
+  for (const [name, count, data] of warmups) {
+    await Promise.allSettled(
+      Array.from({length: count}, () => warmer.call(name, data))
+    );
+  }
+  await warmer.close();
+}, 180_000);
 
 const users: TestUser[] = [];
 afterAll(() => Promise.all(users.map((u) => u.close())));
@@ -175,6 +208,98 @@ describe("joining under contention", {timeout: 60_000}, () => {
     await expectMemberCountConsistent(groupId);
     const group = await adminDb.doc(`groups/${groupId}`).get();
     expect(group.get("memberCount")).toBe(1 + second.length);
+  });
+});
+
+/**
+ * Creates a group with an owner and some members.
+ * @param {number} n How many members to add.
+ * @return {Promise<object>} The owner, members, group and invite code.
+ */
+async function groupWithMembers(n: number) {
+  const {owner, groupId} = await newGroup();
+  const {code} = await owner.call<{code: string}>("createInvite", {groupId});
+  const members = await makeUsers(n);
+  await Promise.all(members.map((u) => u.call("joinGroup", {code})));
+  return {owner, groupId, code, members};
+}
+
+const ownersOf = async (groupId: string) =>
+  (await adminDb
+    .collection(`groups/${groupId}/members`)
+    .where("role", "==", "owner")
+    .get()).docs.map((d) => d.id);
+
+describe("roles under contention", {timeout: 60_000}, () => {
+  it("5 simultaneous ownership transfers leave exactly one owner",
+    async () => {
+      const {owner, groupId, members} = await groupWithMembers(5);
+
+      const results = await Promise.allSettled(
+        members.map((u) =>
+          owner.call<{ownerUid: string}>("transferOwnership", {
+            groupId,
+            uid: u.uid,
+          })
+        )
+      );
+
+      const won = fulfilled(results);
+      expect(won).toHaveLength(1);
+      expect(new Set(rejectionCodes(results))).toEqual(
+        new Set(["functions/permission-denied"])
+      );
+      expect(await ownersOf(groupId)).toEqual([won[0].value.ownerUid]);
+    });
+
+  it("a transfer racing the new owner leaving never orphans the group",
+    async () => {
+      // Either order is fine, so run several groups to see both.
+      await Promise.all(Array.from({length: 4}, async () => {
+        const {owner, groupId, members: [heir]} = await groupWithMembers(1);
+
+        const results = await Promise.allSettled([
+          owner.call("transferOwnership", {groupId, uid: heir.uid}),
+          heir.call("leaveGroup", {groupId}),
+        ]);
+
+        expect(fulfilled(results)).toHaveLength(1);
+        const transferred = results[0].status === "fulfilled";
+        expect(await ownersOf(groupId)).toEqual([
+          transferred ? heir.uid : owner.uid,
+        ]);
+        await expectMemberCountConsistent(groupId);
+      }));
+    });
+
+  it("a removed member spamming their old invite stays out", async () => {
+    const {owner, groupId, code, members: [target]} =
+      await groupWithMembers(1);
+
+    let removed = false;
+    const removal = owner
+      .call("removeMember", {groupId, uid: target.uid})
+      .finally(() => {
+        removed = true;
+      });
+    const spam = async () => {
+      while (!removed) {
+        await target.call("joinGroup", {code}).catch(() => undefined);
+      }
+      // One more try, now that the removal has definitely committed.
+      return target.call("joinGroup", {code});
+    };
+    const attempts = await Promise.allSettled([spam(), spam(), spam()]);
+    await removal;
+
+    expect(rejectionCodes(attempts)).toEqual(
+      Array(3).fill("functions/permission-denied")
+    );
+    const member = await adminDb
+      .doc(`groups/${groupId}/members/${target.uid}`)
+      .get();
+    expect(member.exists).toBe(false);
+    await expectMemberCountConsistent(groupId);
   });
 });
 

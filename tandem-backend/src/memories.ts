@@ -5,7 +5,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
 import {runTransaction} from "./transactions";
-import {requireRole} from "./membership";
+import {requirePermission} from "./membership";
 import {
   optionalString,
   requireAuth,
@@ -70,7 +70,7 @@ export const createMemory = onCall(async (request) => {
   const memoryRef = db.doc(`groups/${groupId}/memories/${memoryId}`);
 
   return runTransaction(async (tx) => {
-    const me = await requireRole(tx, groupId, uid);
+    const me = await requirePermission(tx, groupId, uid, "content:write");
     const existing = await tx.get(memoryRef);
     let itemTitle: string | null = null;
     if (itemId !== null) {

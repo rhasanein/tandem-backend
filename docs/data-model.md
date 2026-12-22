@@ -41,7 +41,8 @@ Why these choices:
 | `createdAt`   | timestamp | server time                                 |
 | `memberCount` | number    | kept in sync in the same transaction as joins and removals, max 50 |
 
-**Written by:** `createGroup`, `joinGroup`, `removeMember`. **Read by:** members.
+**Written by:** `createGroup`, `joinGroup`, `removeMember`, `leaveGroup`.
+**Read by:** members.
 
 ### groups/{groupId}/members/{uid}
 
@@ -49,11 +50,11 @@ Why these choices:
 | ----------- | ----------------------- | --------------------------------------------- |
 | `uid`       | string                  | duplicated from the doc ID so collection-group queries can filter on it |
 | `firstName` | string                  | copied from the profile at join time          |
-| `role`      | `"owner"` \| `"member"` | exactly one owner per group                   |
+| `role`      | `"owner"` \| `"admin"` \| `"member"` | exactly one owner per group     |
 | `joinedAt`  | timestamp               | server time                                   |
 
 This document is the **single source of truth for access**. Functions check
-it with `requireRole()` and security rules check it with `exists()`.
+it with `requirePermission()` and security rules check it with `exists()`.
 
 - **Why a subcollection and not a `memberIds` array on the group?** Roles
   and join dates need a place to live, and a doc per member scales without
@@ -64,12 +65,36 @@ it with `requireRole()` and security rules check it with `exists()`.
   opening up every profile. If someone renames themselves, a later
   `updateProfile` would update these copies.
 
+| Action                         | owner | admin             | member |
+| ------------------------------ | ----- | ----------------- | ------ |
+| add and complete items, memories | yes | yes               | yes    |
+| create invites                 | yes   | yes               | no     |
+| remove people                  | yes   | plain members only | no    |
+| change roles                   | yes   | no                | no     |
+| transfer ownership             | yes   | no                | no     |
+| leave                          | after transferring | yes  | yes    |
+
+**A group always has exactly one owner.** The owner can't leave or be removed.
+They have to use `transferOwnership` first, which changes both roles in one
+transaction.
+
+### groups/{groupId}/removals/{uid}
+
+| Field       | Type      | Notes                              |
+| ----------- | --------- | ---------------------------------- |
+| `removedBy` | uid       | the owner or admin who removed them |
+| `removedAt` | timestamp | server time                        |
+
+**Written by:** `removeMember`. **Read by:** functions only. `joinGroup`
+rejects a removed user if the invite was created before `removedAt`. A newer
+invite works, so the owner or an admin can let them back in.
+
 ## invites/{code}
 
 | Field       | Type          | Notes                                    |
 | ----------- | ------------- | ---------------------------------------- |
 | `groupId`   | string        | group the code joins                     |
-| `createdBy` | uid           | always an owner                          |
+| `createdBy` | uid           | the owner or an admin                    |
 | `createdAt` | timestamp     | server time                              |
 | `expiresAt` | timestamp     | 7 days after creation                    |
 | `maxUses`   | number \| null | null = unlimited                        |
