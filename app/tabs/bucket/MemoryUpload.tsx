@@ -1,18 +1,30 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Alert } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image, Alert, Platform } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemories } from '../../context/MemoryContext';
+import ErrorText from '@/components/ErrorText';
+import { useSubmit } from '@/components/useSubmit';
+import { useGroup } from '@/context/GroupContext';
+import { createMemory, uploadPhoto } from '@/lib/api';
 
 export default function MemoryUpload() {
-  const { activity } = useLocalSearchParams();
+  const { activity, itemId } = useLocalSearchParams<{ activity?: string; itemId?: string }>();
   const router = useRouter();
   const [photo, setPhoto] = useState<string | null>(null);
-  const { addMemory } = useMemories();
+  const { groupId } = useGroup();
+  const { busy, error, submit } = useSubmit();
+  // Where the current photo was uploaded, so trying again doesn't upload it
+  // twice or post the same memory twice.
+  const uploaded = useRef<{ uri: string; path: string } | null>(null);
 
   const handlePickPhoto = async () => {
+    // Alert.alert does nothing on web.
+    if (Platform.OS === 'web') {
+      await pickImage('library');
+      return;
+    }
     Alert.alert(
       'Choose Photo Source',
       'Where would you like to get your photo from?',
@@ -44,8 +56,12 @@ export default function MemoryUpload() {
         return;
       }
 
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      const launch =
+        source === 'camera'
+          ? ImagePicker.launchCameraAsync
+          : ImagePicker.launchImageLibraryAsync;
+      const result = await launch({
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
@@ -64,36 +80,29 @@ export default function MemoryUpload() {
     setPhoto(null);
   };
 
-  const handlePostMemory = () => {
-    if (!photo) {
-      Alert.alert('Error', 'Please select a photo first');
-      return;
-    }
-
-    addMemory({
-      image: photo,
-      activity: activity as string || 'a bucket list item',
-      user: 'You', // In a real app, this would come from user authentication
+  const handlePostMemory = () =>
+    submit(async () => {
+      if (!photo || !groupId) return;
+      if (uploaded.current?.uri !== photo) {
+        uploaded.current = { uri: photo, path: await uploadPhoto(groupId, photo) };
+      }
+      await createMemory({ groupId, photoPath: uploaded.current.path, itemId });
+      // Take this screen off the bucket tab before switching to the feed.
+      router.back();
+      router.navigate('/tabs/explore');
     });
-
-    Alert.alert(
-      'Success',
-      'Memory posted successfully!',
-      [
-        {
-          text: 'OK',
-          onPress: () => router.push('/tabs/explore'),
-        },
-      ]
-    );
-  };
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Keep a memory</Text>
       <Text style={styles.subtitle}>Capture this moment with your group</Text>
       <View style={styles.photoContainer}>
-        <TouchableOpacity style={styles.photoBox} onPress={handlePickPhoto}>
+        <TouchableOpacity
+          style={styles.photoBox}
+          onPress={handlePickPhoto}
+          accessibilityRole="button"
+          accessibilityLabel="Choose a photo"
+        >
           {photo ? (
             <Image source={{ uri: photo }} style={styles.photo} />
           ) : (
@@ -110,8 +119,14 @@ export default function MemoryUpload() {
       <Text style={styles.completedText}>
         You just completed: <Text style={{ fontWeight: 'bold' }}>{activity || 'a bucket list item'}</Text>.
       </Text>
-      <TouchableOpacity style={styles.postButton} onPress={handlePostMemory}>
-        <Text style={styles.postButtonText}>Post Memory</Text>
+      <ErrorText>{error}</ErrorText>
+      <TouchableOpacity
+        style={styles.postButton}
+        onPress={handlePostMemory}
+        disabled={busy || !photo}
+        accessibilityRole="button"
+      >
+        <Text style={styles.postButtonText}>{busy ? 'Posting...' : 'Post Memory'}</Text>
       </TouchableOpacity>
       <TouchableOpacity onPress={() => router.back()}>
         <Text style={styles.skipText}>Skip for now</Text>

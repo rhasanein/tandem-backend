@@ -1,126 +1,68 @@
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, Linking, Image, Alert } from 'react-native';
-import Colors from '../../../constants/Colors';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { useState } from 'react';
-import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
+import { signOut } from 'firebase/auth';
+import ErrorText from '@/components/ErrorText';
+import { useSubmit } from '@/components/useSubmit';
+import { useSession } from '@/context/SessionContext';
+import { createInvite } from '@/lib/api';
+import { auth } from '@/lib/firebase';
+import Colors from '../../../constants/Colors';
 
 export default function ProfileScreen() {
-  const [name, setName] = useState('Steven');
-  const [email, setEmail] = useState('stevenle@stanford.com');
-  const [instagram, setInstagram] = useState('stevenle1337');
-  const [photo, setPhoto] = useState<string | null>(null);
-  const friendGroupCode = 'ABC123';
   const router = useRouter();
+  const { user, profile, membership } = useSession();
+  const [code, setCode] = useState<string | null>(null);
+  const { busy, error, submit } = useSubmit();
+  // The backend checks this too. Hiding the button just avoids a dead end.
+  const canInvite = membership?.role === 'owner' || membership?.role === 'admin';
 
-  const handlePickPhoto = () => {
-    Alert.alert(
-      'Choose Photo Source',
-      'Where would you like to get your photo from?',
-      [
-        {
-          text: 'Camera',
-          onPress: () => pickImage('camera'),
-        },
-        {
-          text: 'Photo Library',
-          onPress: () => pickImage('library'),
-        },
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-      ]
-    );
-  };
-
-  const pickImage = async (source: 'camera' | 'library') => {
-    try {
-      const permission = source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        Alert.alert('Permission Required', 'Please grant permission to access your photos/camera');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-
-      if (!result.canceled) {
-        setPhoto(result.assets[0].uri);
-      }
-    } catch (error) {
-      console.error('Error picking image:', error);
-      Alert.alert('Error', 'Failed to pick image');
-    }
-  };
-
-  const handleInstagramPress = () => {
-    if (instagram) {
-      Linking.openURL(`https://instagram.com/${instagram.replace('@', '')}`);
-    }
-  };
+  const getCode = () =>
+    submit(async () => {
+      if (!membership) return;
+      setCode((await createInvite({ groupId: membership.groupId })).code);
+    });
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={styles.avatarContainer} onPress={handlePickPhoto}>
-        {photo ? (
-          <Image source={{ uri: photo }} style={styles.avatarCircle} />
-        ) : (
-          <View style={styles.avatarCircle}>
-            <FontAwesome name="user" size={64} color="#FFADAD" />
-          </View>
-        )}
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-          <Text style={styles.editProfileText}>Edit Profile Picture</Text>
-          <FontAwesome name="pencil" size={16} color="#6B6054" style={{ marginLeft: 6 }} />
+      <View style={styles.avatarContainer}>
+        <View style={styles.avatarCircle}>
+          <FontAwesome name="user" size={64} color="#FFADAD" />
         </View>
-      </TouchableOpacity>
+      </View>
       <View style={styles.infoRow}>
         <Text style={styles.label}>First Name</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="First Name"
-        />
+        <Text style={styles.input}>{profile?.firstName}</Text>
       </View>
       <View style={styles.infoRow}>
         <Text style={styles.label}>Email</Text>
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Email"
-          keyboardType="email-address"
-        />
+        <Text style={styles.input}>{user?.email}</Text>
       </View>
       <View style={styles.infoRow}>
-        <Text style={styles.label}>Instagram</Text>
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
-          value={instagram}
-          onChangeText={setInstagram}
-          placeholder="Instagram"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <TouchableOpacity onPress={handleInstagramPress} style={styles.igButton}>
-          <FontAwesome name="external-link" size={18} color="#6B6054" />
-        </TouchableOpacity>
+        <Text style={styles.label}>Group Role</Text>
+        <Text style={styles.input}>{membership?.role}</Text>
       </View>
-      <View style={styles.infoRow}>
-        <Text style={styles.label}>Your Friend Group Code</Text>
-        <Text style={styles.code}>{friendGroupCode}</Text>
-      </View>
+      {canInvite && (
+        <View style={styles.infoRow}>
+          <Text style={styles.label}>Your Friend Group Code</Text>
+          {code ? (
+            <Text style={styles.code} selectable>
+              {code}
+            </Text>
+          ) : (
+            <TouchableOpacity onPress={getCode} disabled={busy} accessibilityRole="button">
+              <Text style={styles.code}>{busy ? 'Getting code...' : 'Get a code'}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+      <ErrorText>{error}</ErrorText>
       <TouchableOpacity style={styles.termsButton} onPress={() => router.push('/tabs/profile/terms')}>
         <Text style={styles.termsButtonText}>View Terms and Conditions</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.termsButton} onPress={() => submit(() => signOut(auth))}>
+        <Text style={styles.termsButtonText}>Sign Out</Text>
       </TouchableOpacity>
     </View>
   );
@@ -145,11 +87,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 4,
   },
-  editProfileText: {
-    fontSize: 15,
-    color: '#6B6054',
-    fontWeight: '500',
-  },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -170,12 +107,6 @@ const styles = StyleSheet.create({
     color: '#222',
     flex: 1,
     marginLeft: 8,
-  },
-  igButton: {
-    marginLeft: 8,
-    padding: 6,
-    backgroundColor: '#E5DED8',
-    borderRadius: 8,
   },
   code: {
     fontSize: 16,
@@ -201,4 +132,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
-}); 
+});

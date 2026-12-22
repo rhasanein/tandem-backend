@@ -1,26 +1,31 @@
 import { View, Text, StyleSheet, Image, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Swipeable } from 'react-native-gesture-handler';
+import type { BucketItem } from '@/context/GroupContext';
 
 // THIS IS THE VIEW OF A SINGLE ITEM IN THE LIST
-export default function BucketListItem({ item, onToggle, onDelete }: { item: any, onToggle: (id: number) => void, onDelete: (item: any) => void }) {
-  const renderRightActions = () => (
-    <Pressable style={styles.deleteButton} onPress={() => onDelete(item)}>
-      <Ionicons name="trash" size={24} color="#fff" />
-    </Pressable>
-  );
-
+export default function BucketListItem({
+  item,
+  onComplete,
+}: {
+  item: BucketItem;
+  onComplete?: (item: BucketItem) => void;
+}) {
   return (
-    <Swipeable renderRightActions={renderRightActions}>
-      <View style={styles.container}>
-        <Pressable style={styles.circle} onPress={() => onToggle(item.id)}>
-          {item.completed && <Ionicons name="checkmark" size={16} color="white" />}
-        </Pressable>
-        <Image source={item.image} style={styles.image} />
-        <Text style={styles.title}>{item.title}</Text>
-        <Ionicons name="chevron-forward" size={20} color="#999" />
-      </View>
-    </Swipeable>
+    <View style={styles.container}>
+      <Pressable
+        style={styles.circle}
+        onPress={() => onComplete?.(item)}
+        disabled={item.completed || !onComplete}
+        accessibilityRole="checkbox"
+        accessibilityLabel={item.title}
+        aria-checked={item.completed}
+      >
+        {item.completed && <Ionicons name="checkmark" size={16} color="white" />}
+      </Pressable>
+      <Image source={require('@/assets/images/bucket/fountain.png')} style={styles.image} />
+      <Text style={styles.title}>{item.title}</Text>
+      <Ionicons name="chevron-forward" size={20} color="#999" />
+    </View>
   );
 }
 
@@ -54,14 +59,5 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     fontWeight: '500',
-  },
-  deleteButton: {
-    backgroundColor: '#FF4D4F',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 56,
-    height: '100%',
-    borderTopRightRadius: 12,
-    borderBottomRightRadius: 12,
   },
 });

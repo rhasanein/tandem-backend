@@ -12,7 +12,12 @@ export default function BucketSummary({ total, completed, onAdd }: { total: numb
         <Text style={styles.pillText}>{completed} complete</Text>
       </View>
       {onAdd && (
-        <Pressable style={styles.addButton} onPress={onAdd}>
+        <Pressable
+          style={styles.addButton}
+          onPress={onAdd}
+          accessibilityRole="button"
+          accessibilityLabel="Add item"
+        >
           <Ionicons name="add" size={20} color="#fff" />
         </Pressable>
       )}

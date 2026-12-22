@@ -1,30 +1,59 @@
-import { View, Text, StyleSheet, Image, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
+import MemoryImage from '@/components/MemoryImage';
+import { Activity, useGroup } from '@/context/GroupContext';
 import Colors from '../../../constants/Colors';
-import { useMemories } from '../../context/MemoryContext';
+
+function describe({ type, actorName, itemTitle }: Activity) {
+  switch (type) {
+    case 'item_added':
+      return `${actorName} added "${itemTitle}"`;
+    case 'item_completed':
+      return `${actorName} completed "${itemTitle}"`;
+    case 'memory_added':
+      return itemTitle
+        ? `${actorName} shared a memory of "${itemTitle}"`
+        : `${actorName} shared a memory`;
+  }
+}
 
 export default function ExploreScreen() {
-  const { memories } = useMemories();
+  const { memories, activity } = useGroup();
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={styles.header}>Home</Text>
       </View>
-      <Text style={styles.subheader}>See what your friends have kept!</Text>
       <ScrollView showsVerticalScrollIndicator={false}>
+        {activity.length > 0 && (
+          <View style={styles.card}>
+            {activity.map((entry) => (
+              <Text key={entry.id} style={styles.activity}>
+                {describe(entry)}
+              </Text>
+            ))}
+          </View>
+        )}
+        <Text style={styles.subheader}>See what your friends have kept!</Text>
+        {memories.length === 0 && (
+          <Text style={styles.meta}>
+            No memories yet. Complete something on your bucket list to add the first one.
+          </Text>
+        )}
         {memories.map((memory) => (
           <View key={memory.id} style={styles.card}>
-            <Image source={{ uri: memory.image }} style={styles.image} />
+            <MemoryImage path={memory.photoPath} style={styles.image} />
             <View style={styles.captionRow}>
               <FontAwesome name="user-circle-o" size={22} color="#6B6054" style={{ marginRight: 8 }} />
               <View>
-                <Text style={styles.caption}>
-                  <Text style={{ fontWeight: 'bold' }}>{memory.activity}</Text>
-                </Text>
+                {memory.itemTitle && (
+                  <Text style={styles.caption}>
+                    <Text style={{ fontWeight: 'bold' }}>{memory.itemTitle}</Text>
+                  </Text>
+                )}
                 <Text style={styles.meta}>
-                  From {memory.user}
-                  {memory.date ? `, ${memory.date}` : ''}
+                  From {memory.createdByName}, {memory.createdAt.toDate().toLocaleDateString()}
                 </Text>
               </View>
             </View>
@@ -87,5 +116,10 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: 13,
     color: '#6B6054',
+  },
+  activity: {
+    fontSize: 14,
+    color: '#6B6054',
+    paddingVertical: 3,
   },
 });
