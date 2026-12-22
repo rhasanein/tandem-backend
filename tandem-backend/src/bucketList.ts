@@ -3,7 +3,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
 import {runTransaction} from "./transactions";
-import {requireRole} from "./membership";
+import {requirePermission} from "./membership";
 import {requireAuth, requireObject, requireString} from "./validation";
 
 export const ITEM_TITLE_MAX = 100;
@@ -26,7 +26,7 @@ export const addBucketItem = onCall(async (request) => {
 
   const itemRef = db.collection(`groups/${groupId}/items`).doc();
   await runTransaction(async (tx) => {
-    const me = await requireRole(tx, groupId, uid);
+    const me = await requirePermission(tx, groupId, uid, "content:write");
     tx.create(itemRef, {
       title,
       ownerUid: personal ? uid : null,
@@ -64,7 +64,7 @@ export const completeBucketItem = onCall(async (request) => {
   const itemId = requireString(data, "itemId", 128);
 
   return runTransaction(async (tx) => {
-    const me = await requireRole(tx, groupId, uid);
+    const me = await requirePermission(tx, groupId, uid, "content:write");
     const itemRef = db.doc(`groups/${groupId}/items/${itemId}`);
     const item = await tx.get(itemRef);
     if (!item.exists) {

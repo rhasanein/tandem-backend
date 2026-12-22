@@ -7,7 +7,8 @@ import {
   MAX_GROUP_SIZE,
   memberRef,
   requireProfileName,
-  requireRole,
+  requirePermission,
+  removalRef,
 } from "./membership";
 import {requireAuth, requireObject, requireString} from "./validation";
 
@@ -31,7 +32,7 @@ export function generateInviteCode(): string {
 }
 
 /**
- * Creates an invite code for a group. Owner only.
+ * Creates an invite code for a group. Owner and admins only.
  *
  * The code is the document ID (invites/{code}), so joining is a direct
  * lookup and `create()` guarantees two invites never share a code.
@@ -50,7 +51,7 @@ export const createInvite = onCall(async (request) => {
     const code = generateInviteCode();
     try {
       await runTransaction(async (tx) => {
-        await requireRole(tx, groupId, uid, ["owner"]);
+        await requirePermission(tx, groupId, uid, "invite:create");
         tx.create(db.doc(`invites/${code}`), {
           groupId,
           createdBy: uid,
@@ -71,13 +72,13 @@ export const createInvite = onCall(async (request) => {
 /**
  * Joins the group an invite code points to.
  *
- * Everything happens in one transaction: read the invite, the group, the
- * caller's profile and membership; check expiry, use count and group size;
- * then write the member doc and bump both counters. If two people use the
- * last slot of an invite at the same moment, Firestore runs the transactions
- * one after the other (or aborts and retries one), so the second one sees
- * the updated `uses` and is rejected. The counters can never go past their
- * limits.
+ * Everything happens in one transaction: read the invite, the group, and the
+ * caller's profile, membership and any past removal; check expiry, use count
+ * and group size; then write the member doc and bump both counters. If two
+ * people use the last slot of an invite at the same moment, Firestore runs
+ * the transactions one after the other (or aborts and retries one), so the
+ * second one sees the updated `uses` and is rejected. The counters can never
+ * go past their limits.
  */
 export const joinGroup = onCall(async (request) => {
   const uid = requireAuth(request.auth);
@@ -93,7 +94,11 @@ export const joinGroup = onCall(async (request) => {
     const groupId = invite.get("groupId") as string;
     const groupRef = db.doc(`groups/${groupId}`);
 
-    const [group, member] = await tx.getAll(groupRef, memberRef(groupId, uid));
+    const [group, member, removal] = await tx.getAll(
+      groupRef,
+      memberRef(groupId, uid),
+      removalRef(groupId, uid)
+    );
     const firstName = await requireProfileName(tx, uid);
 
     // Joining twice is a no-op, not an error. That makes the call safe to
@@ -107,6 +112,17 @@ export const joinGroup = onCall(async (request) => {
     }
     if ((invite.get("expiresAt") as Timestamp).toMillis() < Date.now()) {
       throw new HttpsError("failed-precondition", "This invite has expired.");
+    }
+    // If they were removed, only an invite created after that works.
+    if (
+      removal.exists &&
+      (invite.get("createdAt") as Timestamp).toMillis() <=
+        (removal.get("removedAt") as Timestamp).toMillis()
+    ) {
+      throw new HttpsError(
+        "permission-denied",
+        "You were removed from this group. Ask for a new invite."
+      );
     }
     const maxUses = invite.get("maxUses") as number | null;
     if (maxUses !== null && invite.get("uses") >= maxUses) {
