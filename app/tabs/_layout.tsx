@@ -1,8 +1,17 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
+import Loading from '@/components/Loading';
+import { homeRoute, useSession } from '@/context/SessionContext';
 import Colors from '../../constants/Colors';
 
 export default function TabsLayout() {
+  const session = useSession();
+  // This also runs if they sign out or get removed while the app is open.
+  if (!session.ready) return <Loading />;
+  if (!session.user || !session.profile || !session.membership) {
+    return <Redirect href={homeRoute(session)} />;
+  }
+
   return (
     <Tabs
       screenOptions={({ route }) => ({

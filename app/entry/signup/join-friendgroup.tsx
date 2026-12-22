@@ -1,11 +1,23 @@
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import LogoCircles from '../../../components/LogoCircles';
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
+import ErrorText from '@/components/ErrorText';
+import LogoCircles from '@/components/LogoCircles';
+import { useSubmit } from '@/components/useSubmit';
+import { joinGroup } from '@/lib/api';
 
 export default function JoinFriendGroupScreen() {
   const router = useRouter();
   const [inviteCode, setInviteCode] = useState('');
+  const { busy, error, submit } = useSubmit();
+
+  const join = () =>
+    submit(async () => {
+      const code = inviteCode.trim().toUpperCase();
+      await joinGroup({ code });
+      router.replace({ pathname: '/entry/signup/group-created', params: { code } });
+    });
+
   return (
     <View style={styles.container}>
       <View style={styles.logoContainer}>
@@ -21,14 +33,21 @@ export default function JoinFriendGroupScreen() {
         style={styles.input}
         value={inviteCode}
         onChangeText={setInviteCode}
+        autoCapitalize="characters"
+        autoCorrect={false}
       />
+      <ErrorText>{error}</ErrorText>
       <TouchableOpacity
         style={styles.joinButton}
-        onPress={() => router.push({ pathname: './group-created', params: { code: 'XVI0KA89' } })}
+        onPress={join}
+        disabled={busy || !inviteCode.trim()}
+        accessibilityRole="button"
       >
-        <Text style={styles.joinButtonText}>Join Group</Text>
+        <Text style={styles.joinButtonText}>{busy ? 'Joining...' : 'Join Group'}</Text>
       </TouchableOpacity>
-      <Text style={styles.noCodeText}>I don't have a code.</Text>
+      <TouchableOpacity onPress={() => router.push('/entry/signup/create-group')}>
+        <Text style={styles.noCodeText}>I don't have a code.</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -87,4 +106,4 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
   },
-}); 
+});

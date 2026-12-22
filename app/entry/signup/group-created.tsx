@@ -9,8 +9,8 @@ export default function GroupCreatedScreen() {
       <Text style={styles.emoji}>🦄</Text>
       <Text style={styles.title}>You're in a group!</Text>
       <Text style={styles.subtitle}>Invite your friends to join using this code:</Text>
-      <Text style={styles.code}>{code}</Text>
-      <TouchableOpacity style={styles.button} onPress={() => router.push('./add-activities')}>
+      <Text style={styles.code} selectable>{code}</Text>
+      <TouchableOpacity style={styles.button} onPress={() => router.replace('/entry/signup/add-activities')}>
         <Text style={styles.buttonText}>Start Adding Activities</Text>
       </TouchableOpacity>
     </View>

@@ -1,6 +1,10 @@
 import { View, Text, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import ErrorText from '@/components/ErrorText';
+import { useSubmit } from '@/components/useSubmit';
+import { useSession } from '@/context/SessionContext';
+import { addBucketItem } from '@/lib/api';
 
 const defaultActivities = [
   'Pull an all-nighter together',
@@ -16,6 +20,20 @@ export default function AddActivitiesScreen() {
   const [adding, setAdding] = useState(false);
   const [newActivity, setNewActivity] = useState('');
   const router = useRouter();
+  const groupId = useSession().membership?.groupId;
+  const { busy, error, submit } = useSubmit();
+
+  const addSelected = () =>
+    submit(async () => {
+      if (!groupId) return;
+      for (const title of selected) {
+        await addBucketItem({ groupId, title });
+        // Unselect each one once it's saved, so trying again after an error
+        // doesn't add it twice.
+        setSelected((prev) => prev.filter((a) => a !== title));
+      }
+      router.replace('/tabs/explore');
+    });
 
   const toggleSelect = (activity: string) => {
     setSelected((prev) =>
@@ -27,7 +45,11 @@ export default function AddActivitiesScreen() {
 
   const handleAddCustom = () => {
     if (newActivity.trim()) {
-      setCustomActivities([...customActivities, newActivity.trim()]);
+      const title = newActivity.trim();
+      if (![...defaultActivities, ...customActivities].includes(title)) {
+        setCustomActivities([...customActivities, title]);
+      }
+      setSelected((prev) => (prev.includes(title) ? prev : [...prev, title]));
       setNewActivity('');
       setAdding(false);
     }
@@ -60,6 +82,7 @@ export default function AddActivitiesScreen() {
               placeholder="Your activity"
               placeholderTextColor="#6B6054"
               onSubmitEditing={handleAddCustom}
+              maxLength={100}
               autoFocus
             />
             <TouchableOpacity onPress={handleAddCustom}>
@@ -73,8 +96,16 @@ export default function AddActivitiesScreen() {
           </TouchableOpacity>
         )}
       </View>
-      <TouchableOpacity style={styles.continueButton} onPress={() => router.replace('/tabs/profile')}>
-        <Text style={styles.continueButtonText}>Add Selected & Continue</Text>
+      <ErrorText>{error}</ErrorText>
+      <TouchableOpacity
+        style={styles.continueButton}
+        onPress={addSelected}
+        disabled={busy || !groupId}
+        accessibilityRole="button"
+      >
+        <Text style={styles.continueButtonText}>
+          {busy ? 'Adding...' : 'Add Selected & Continue'}
+        </Text>
       </TouchableOpacity>
     </View>
   );

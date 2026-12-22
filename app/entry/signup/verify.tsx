@@ -1,25 +1,42 @@
+import { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
+import { sendEmailVerification } from 'firebase/auth';
+import ErrorText from '@/components/ErrorText';
+import { useSubmit } from '@/components/useSubmit';
+import { useSession } from '@/context/SessionContext';
 
 export default function VerifyEmailScreen() {
-  const { email } = useLocalSearchParams();
   const router = useRouter();
+  const { user } = useSession();
+  const [resent, setResent] = useState(false);
+  const { busy, error, submit } = useSubmit();
+
+  const resend = () =>
+    submit(async () => {
+      if (!user) return;
+      await sendEmailVerification(user);
+      setResent(true);
+    });
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Check Your Email</Text>
       <Text style={styles.subtitle}>
         We've sent a verification link to{"\n"}
-        <Text style={styles.email}>{email}</Text>
+        <Text style={styles.email}>{user?.email}</Text>
       </Text>
-      <Text style={styles.info}>Haven't received the email?</Text>
-      <TouchableOpacity style={styles.button}>
+      <Text style={styles.info}>
+        {resent ? 'Sent! Check your spam folder too.' : "Haven't received the email?"}
+      </Text>
+      <ErrorText>{error}</ErrorText>
+      <TouchableOpacity style={styles.button} onPress={resend} disabled={busy}>
         <Text style={styles.buttonText}>Resend Email</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={styles.button} onPress={() => router.back()}>
-        <Text style={styles.buttonText}>Change Email</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.continueButton} onPress={() => router.push('./join-friendgroup')}>
+      <TouchableOpacity
+        style={styles.continueButton}
+        onPress={() => router.replace('/entry/signup/join-friendgroup')}
+      >
         <Text style={styles.buttonText}>Continue</Text>
       </TouchableOpacity>
     </View>
@@ -80,4 +97,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     width: 260,
   },
-}); 
+});
