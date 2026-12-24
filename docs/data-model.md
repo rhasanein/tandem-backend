@@ -41,7 +41,7 @@ Why these choices:
 | `createdAt`   | timestamp | server time                                 |
 | `memberCount` | number    | kept in sync in the same transaction as joins and removals, max 50 |
 
-**Written by:** `createGroup`, `joinGroup`, `removeMember`, `leaveGroup`.
+**Written by:** `createGroup`, `answerJoinRequest`, `removeMember`, `leaveGroup`.
 **Read by:** members.
 
 ### groups/{groupId}/members/{uid}
@@ -69,6 +69,7 @@ it with `requirePermission()` and security rules check it with `exists()`.
 | ------------------------------ | ----- | ----------------- | ------ |
 | add and complete items, memories | yes | yes               | yes    |
 | create, list and cancel invites | yes  | yes               | no     |
+| answer join requests           | yes   | yes               | no     |
 | remove people                  | yes   | plain members only | no    |
 | change roles                   | yes   | no                | no     |
 | transfer ownership             | yes   | no                | no     |
@@ -78,6 +79,30 @@ it with `requirePermission()` and security rules check it with `exists()`.
 They have to use `transferOwnership` first, which changes both roles in one
 transaction.
 
+### groups/{groupId}/joinRequests/{uid}
+
+Someone asking to join. The document ID is their uid, so nobody can have two
+requests in one group. Asking again later replaces the old one.
+
+| Field            | Type              | Notes                                  |
+| ---------------- | ----------------- | -------------------------------------- |
+| `uid`            | string            | duplicated from the doc ID, like on members |
+| `firstName`      | string            | copied, because profiles are private   |
+| `groupName`      | string            | copied, because they can't read the group yet |
+| `status`         | `"pending"` \| `"accepted"` \| `"declined"` |             |
+| `createdAt`      | timestamp         | server time                            |
+| `answeredBy`     | uid \| null       | the owner or admin who answered        |
+| `answeredByName` | string \| null    | copied for the "already answered" error |
+| `answeredAt`     | timestamp \| null | server time                            |
+
+**Written by:** `requestToJoin`, `answerJoinRequest`. **Read by:** the owner,
+admins, and the person who asked.
+
+Accepting writes the member document, `memberCount` and the answer in one
+transaction. If two admins answer at once, the second one sees the first
+answer: agreeing is a no-op, and disagreeing is an error. After a decline, only
+an invite created after `answeredAt` works.
+
 ### groups/{groupId}/removals/{uid}
 
 | Field       | Type      | Notes                              |
@@ -86,23 +111,24 @@ transaction.
 | `removedAt` | timestamp | server time                        |
 
 **Written by:** `removeMember`, `leaveGroup`. **Read by:** functions only.
-`joinGroup` rejects someone who left or was removed if the invite was created before `removedAt`. A newer
-invite works, so the owner or an admin can let them back in.
+`requestToJoin` rejects someone who left or was removed if the invite was created before `removedAt`. A newer
+invite works, so they can ask to come back.
 
 ## invites/{code}
 
 | Field       | Type          | Notes                                    |
 | ----------- | ------------- | ---------------------------------------- |
-| `groupId`   | string        | group the code joins                     |
+| `groupId`   | string        | group the code asks to join              |
 | `createdBy` | uid           | the owner or an admin                    |
 | `createdAt` | timestamp     | server time                              |
 | `expiresAt` | timestamp     | 7 days after creation                    |
 | `maxUses`   | number \| null | null = unlimited                        |
-| `uses`      | number        | incremented in the join transaction      |
+| `uses`      | number        | incremented when someone asks to join    |
 | `revokedAt` | timestamp \| null | set by `revokeInvite`, with `revokedBy` |
 
 A code also stops working if whoever made it leaves, is removed, or can't
-invite anymore. `joinGroup` checks their member document.
+invite anymore. `requestToJoin` checks their member document. Requests already
+sent with the code stay open.
 
 **Written and read by functions only.** Clients never read invites, so codes
 can't be listed. The code is the document ID: joining is a direct lookup, and

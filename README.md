@@ -32,7 +32,7 @@ flowchart LR
   end
 
   UI -- "sign up / sign in" --> Auth
-  UI -- "writes: createProfile, createGroup,<br/>joinGroup, completeBucketItem, ..." --> Fn
+  UI -- "writes: createProfile, createGroup,<br/>requestToJoin, completeBucketItem, ..." --> Fn
   Fn -- "verified uid from ID token" --> Auth
   Fn -- "transactions" --> FS
   Fn -- "check upload exists" --> GCS
@@ -57,7 +57,8 @@ asks `getPhotoUrls` for links that expire.
 | `createProfile` | any signed-in user | creates `users/{uid}`, never overwrites |
 | `createGroup` | users with a profile | group + owner membership, atomically |
 | `createInvite` | **owner**, admins | random 8-character code, 7-day expiry, optional `maxUses` |
-| `joinGroup` | users with a profile | redeems a code; checks expiry, uses and group size in one transaction |
+| `requestToJoin` | users with a profile | uses a code to ask to join; checks expiry and uses in one transaction |
+| `answerJoinRequest` | **owner**, admins | lets someone in or declines them; checks the group size, and only the first answer counts |
 | `listInvites` | **owner**, admins | the codes that still work |
 | `revokeInvite` | **owner**, admins | cancels a code |
 | `removeMember` | **owner**, admins | removes someone with a lower role; old invite codes stop working for them, and the codes they made stop working for everyone |
@@ -79,12 +80,14 @@ Full schema: [`docs/data-model.md`](docs/data-model.md).
 | **All writes in callable functions; rules are read-only** | Validation and authorization live in tested TypeScript, and rules stay small. | Function latency, and no offline writes. |
 | **`groups/{id}/members/{uid}` is the single source of truth for access** | Functions (`requirePermission`), Firestore rules and Storage rules all check the same document. | Each rules check costs one document read. |
 | **Roles map to permissions in one table** (`PERMISSIONS` in `membership.ts`) | All the permissions are in one place, so they're easy to read and test. | One more layer than checking the role directly. |
-| **Leaving and removals are saved** | Without this, someone who was removed could rejoin with an old code, or leave first to avoid being removed. A new invite still lets them back in. | One extra read per join. They can still give someone else's code to a friend, until it's cancelled. |
+| **A code only lets you ask** (`requestToJoin`, then `answerJoinRequest`) | Codes get forwarded, so having one shouldn't be enough to see a group's photos. | Joining waits on a person. The invite's use is spent on the request, even if it's declined. |
+| **The first answer to a request wins** | Two admins can answer at once. Accepting after a decline (or the other way around) is an error that names who answered, not a silent overwrite. | Changing your mind takes a new invite, or removing the person. |
+| **Leaving and removals are saved** | Without this, someone who was removed could rejoin with an old code, or leave first to avoid being removed. A new invite still lets them ask again. | One extra read per join. They can ask again with someone else's newer code, but an admin has to let them in. |
 | **An invite only works while whoever made it can still invite** | It's checked when the code is used, so removing or demoting someone turns off all their codes without having to find them. | One more read per join. If an admin leaves, codes they already shared stop working. |
 | **Photo links expire** | Links from `getDownloadURL` never expire and skip the rules, so removed members could keep them. | The app has to ask for links, and one that was already given out works for up to 10 more minutes. |
-| **Transactions for read-check-write** (joins, role changes, completions, memories) | Two clients racing can't both pass a check like `uses < maxUses`. Proven by concurrency tests. | Contention on hot docs: about 1 write/s per group doc. |
+| **Transactions for read-check-write** (join requests and answers, role changes, completions, memories) | Two clients racing can't both pass a check like `uses < maxUses`. Proven by concurrency tests. | Contention on hot docs: about 1 write/s per group doc. |
 | **The change and its feed entry are written in the same transaction** | The activity feed can't miss or invent events. | Every feature has to remember to log. |
-| **Idempotent operations** (join twice, complete twice, retry `createMemory`) | Mobile networks retry, and duplicate taps happen. | Callers check `alreadyMember` / `alreadyCompleted` / `alreadyExists`. |
+| **Idempotent operations** (ask to join twice, accept twice, complete twice, retry `createMemory`) | Mobile networks retry, and duplicate taps happen. | Callers check `alreadyAnswered` / `alreadyCompleted` / `alreadyExists`. |
 | **`create()` and deterministic IDs** (uid, invite code, `sha256(photoPath)`) | Uniqueness is enforced by Firestore, not by "check then write". | IDs carry meaning, so changing the scheme means a migration. |
 | **Direct-to-Storage photo uploads** | Large files never pass through a function. | Abandoned uploads leave orphaned files, which need a cleanup job. |
 | **Denormalized names and titles** (`firstName` on members, `itemTitle` in the feed) | Screens render with one query, because Firestore has no joins. | Renames need fan-out updates. |
@@ -116,7 +119,7 @@ npm run web                                       # terminal 2, or: npm run ios
 ```
 
 With no config, the app connects to the local emulators, so you can sign up,
-create a group and invite a second browser window without a Firebase project.
+create a group and let in a second browser window without a Firebase project.
 To use a phone or a real project, see [`.env.example`](.env.example).
 
 ### Tests
@@ -124,7 +127,7 @@ To use a phone or a real project, see [`.env.example`](.env.example).
 | Suite | What it proves |
 | --- | --- |
 | `*.unit.test.ts` | input validation, with no emulator needed |
-| `profiles` / `groups` / `roles` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
+| `profiles` / `groups` / `joinRequests` / `roles` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
 | `firestore.rules` / `storage.rules` | what a malicious client could do by skipping our functions: it can't |
 | `concurrency` | invariants hold when 5–10 clients hit the same documents at once. Workers are warmed up first so the calls really race |
 
