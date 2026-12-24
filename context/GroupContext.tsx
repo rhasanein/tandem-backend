@@ -9,12 +9,13 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import type { Role } from '@/lib/roles';
 import { useSession } from './SessionContext';
 
 export interface Member {
   id: string;
   firstName: string;
-  role: 'owner' | 'admin' | 'member';
+  role: Role;
 }
 
 export interface BucketItem {
@@ -51,7 +52,12 @@ interface GroupData {
 const GroupContext = createContext<GroupData | undefined>(undefined);
 
 /** Live list of a collection inside the group. */
-function useGroupCollection<T>(groupId: string | null, name: string, ...rest: QueryConstraint[]) {
+function useGroupCollection<T>(
+  groupId: string | null,
+  name: string,
+  onDenied: (() => void) | null,
+  ...rest: QueryConstraint[]
+) {
   const [docs, setDocs] = useState<T[]>([]);
   useEffect(() => {
     setDocs([]);
@@ -63,27 +69,43 @@ function useGroupCollection<T>(groupId: string | null, name: string, ...rest: Qu
       (err) => {
         console.warn(`${name} listener stopped`, err.code);
         setDocs([]);
+        if (err.code === 'permission-denied') onDenied?.();
       }
     );
-    // `rest` is the same on every render, so it doesn't need to be here.
+    // `rest` and `onDenied` never change, so they don't need to be here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId, name]);
   return docs;
 }
 
 export function GroupProvider({ children }: { children: React.ReactNode }) {
-  const groupId = useSession().membership?.groupId ?? null;
-  const members = useGroupCollection<Member>(groupId, 'members', orderBy('joinedAt'));
-  const items = useGroupCollection<BucketItem>(groupId, 'items', orderBy('createdAt'));
+  const { membership, recheckMembership } = useSession();
+  const groupId = membership?.groupId ?? null;
+  // One listener is enough to notice they were removed. Their own membership
+  // query notices too, but it can take several seconds.
+  const members = useGroupCollection<Member>(
+    groupId,
+    'members',
+    recheckMembership,
+    orderBy('joinedAt')
+  );
+  const items = useGroupCollection<BucketItem>(
+    groupId,
+    'items',
+    null,
+    orderBy('createdAt')
+  );
   const memories = useGroupCollection<Memory>(
     groupId,
     'memories',
+    null,
     orderBy('createdAt', 'desc'),
     limit(30)
   );
   const activity = useGroupCollection<Activity>(
     groupId,
     'activity',
+    null,
     orderBy('createdAt', 'desc'),
     limit(5)
   );

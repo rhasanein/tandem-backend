@@ -3,6 +3,7 @@ import { collection, doc } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
 import { auth, db, functions, storage } from './firebase';
 import { withRetry } from './retry';
+import type { Role } from './roles';
 
 /** Every write goes through one of these Cloud Functions. */
 function callable<Input, Output>(name: string) {
@@ -21,6 +22,35 @@ export const createInvite = callable<{ groupId: string }, { code: string; expire
 export const joinGroup = callable<{ code: string }, { groupId: string; alreadyMember: boolean }>(
   'joinGroup'
 );
+
+export interface Invite {
+  code: string;
+  createdByName: string;
+  expiresAt: string;
+  maxUses: number | null;
+  uses: number;
+}
+
+export const listInvites = callable<{ groupId: string }, { invites: Invite[] }>('listInvites');
+
+export const revokeInvite = callable<{ groupId: string; code: string }, { revoked: string }>(
+  'revokeInvite'
+);
+
+export const removeMember = callable<{ groupId: string; uid: string }, { removed: string }>(
+  'removeMember'
+);
+
+export const setMemberRole = callable<
+  { groupId: string; uid: string; role: Exclude<Role, 'owner'> },
+  { uid: string; role: Role }
+>('setMemberRole');
+
+export const transferOwnership = callable<{ groupId: string; uid: string }, { ownerUid: string }>(
+  'transferOwnership'
+);
+
+export const leaveGroup = callable<{ groupId: string }, { left: string }>('leaveGroup');
 
 export const addBucketItem = callable<
   { groupId: string; title: string; personal?: boolean },
