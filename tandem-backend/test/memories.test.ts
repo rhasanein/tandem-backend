@@ -104,4 +104,42 @@ describe("memories", () => {
       friend.upload(pathFor(friend), PHOTO, "application/pdf")
     ).rejects.toMatchObject({code: "storage/unauthorized"});
   });
+
+  it("gives members photo links until they're removed", async () => {
+    const guest = await newUserWithProfile("Gus");
+    const {code} = await owner.call<{code: string}>("createInvite", {groupId});
+    await guest.call("joinGroup", {code});
+    const photoPath = pathFor(owner);
+    await owner.upload(photoPath, PHOTO, "image/jpeg");
+    const {memoryId} = await owner.call<{memoryId: string}>("createMemory", {
+      groupId,
+      photoPath,
+    });
+    const missing = "0".repeat(20);
+    const request = {groupId, memoryIds: [memoryId, missing]};
+
+    const {urls, expiresAt} = await guest.call<{
+      urls: Record<string, string>;
+      expiresAt: string;
+    }>("getPhotoUrls", request);
+    expect(Object.keys(urls)).toEqual([memoryId]);
+    const response = await fetch(urls[memoryId]);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PHOTO);
+    const minutes = (Date.parse(expiresAt) - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(8);
+    expect(minutes).toBeLessThanOrEqual(10.1);
+
+    await owner.call("removeMember", {groupId, uid: guest.uid});
+    await expect(guest.call("getPhotoUrls", request))
+      .rejects.toMatchObject({code: "functions/not-found"});
+    await guest.close();
+  });
+
+  it("rejects bad lists of memory IDs", async () => {
+    const id = "a".repeat(20);
+    for (const memoryIds of [undefined, [], ["a/b"], Array(31).fill(id)]) {
+      await expect(owner.call("getPhotoUrls", {groupId, memoryIds}))
+        .rejects.toMatchObject({code: "functions/invalid-argument"});
+    }
+  });
 });

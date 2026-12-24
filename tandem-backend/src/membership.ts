@@ -1,4 +1,9 @@
-import {DocumentReference, Transaction} from "firebase-admin/firestore";
+import {
+  DocumentReference,
+  DocumentSnapshot,
+  Timestamp,
+  Transaction,
+} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {db} from "./admin";
 
@@ -16,6 +21,7 @@ export type Role = "owner" | "admin" | "member";
 export type Permission =
   | "content:write"
   | "invite:create"
+  | "invite:manage"
   | "member:remove"
   | "role:assign"
   | "ownership:transfer";
@@ -27,6 +33,7 @@ export type Permission =
 const PERMISSIONS: Record<Permission, readonly Role[]> = {
   "content:write": ["owner", "admin", "member"],
   "invite:create": ["owner", "admin"],
+  "invite:manage": ["owner", "admin"],
   "member:remove": ["owner", "admin"],
   "role:assign": ["owner"],
   "ownership:transfer": ["owner"],
@@ -73,10 +80,10 @@ export function memberRef(groupId: string, uid: string): DocumentReference {
 }
 
 /**
- * Reference to the record of someone being removed. `joinGroup` uses it to
- * block their old invites.
+ * Reference to the record of someone leaving or being removed. `joinGroup`
+ * uses it to block their old invites.
  * @param {string} groupId The group.
- * @param {string} uid The removed user.
+ * @param {string} uid The user who left or was removed.
  * @return {DocumentReference} groups/{groupId}/removals/{uid}
  */
 export function removalRef(groupId: string, uid: string): DocumentReference {
@@ -134,6 +141,26 @@ export async function requireMember(
     role: snap.get("role") as Role,
     firstName: snap.get("firstName") as string,
   };
+}
+
+/**
+ * Whether an invite is still backed by the person who made it: they're in
+ * the group, still allowed to invite, and haven't left since. We check this
+ * when the code is used, so losing access also turns off their codes.
+ * @param {DocumentSnapshot} invite The invite.
+ * @param {DocumentSnapshot} creator The member doc of whoever made it.
+ * @return {boolean} False if the code shouldn't work anymore.
+ */
+export function creatorCanStillInvite(
+  invite: DocumentSnapshot,
+  creator: DocumentSnapshot
+): boolean {
+  return (
+    creator.exists &&
+    can(creator.get("role") as Role, "invite:create") &&
+    (creator.get("joinedAt") as Timestamp).toMillis() <=
+      (invite.get("createdAt") as Timestamp).toMillis()
+  );
 }
 
 /**

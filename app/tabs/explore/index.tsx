@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import MemoryImage from '@/components/MemoryImage';
+import { usePhotoUrls } from '@/components/usePhotoUrls';
 import { Activity, useGroup } from '@/context/GroupContext';
 import Colors from '../../../constants/Colors';
 
@@ -18,7 +19,11 @@ function describe({ type, actorName, itemTitle }: Activity) {
 }
 
 export default function ExploreScreen() {
-  const { memories, activity } = useGroup();
+  const { groupId, memories, activity } = useGroup();
+  const { photos, refresh } = usePhotoUrls(
+    groupId,
+    memories.map((m) => m.id)
+  );
 
   return (
     <View style={styles.container}>
@@ -43,7 +48,11 @@ export default function ExploreScreen() {
         )}
         {memories.map((memory) => (
           <View key={memory.id} style={styles.card}>
-            <MemoryImage path={memory.photoPath} style={styles.image} />
+            <MemoryImage
+              photo={photos[memory.id]}
+              onExpired={() => refresh(memory.id)}
+              style={styles.image}
+            />
             <View style={styles.captionRow}>
               <FontAwesome name="user-circle-o" size={22} color="#6B6054" style={{ marginRight: 8 }} />
               <View>

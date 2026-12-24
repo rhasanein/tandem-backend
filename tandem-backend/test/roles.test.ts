@@ -135,13 +135,19 @@ describe("transferOwnership", () => {
 });
 
 describe("leaveGroup", () => {
-  it("lets members leave, and come back with the same invite", async () => {
+  it("lets members leave, and come back only with a new invite", async () => {
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
     await member.call("leaveGroup", {groupId});
     expect(await roleOf(member)).toBeUndefined();
     expect(await memberCount()).toBe(4);
 
-    await member.call("joinGroup", {code});
+    // Otherwise leaving first would be a way around being removed.
+    await expect(member.call("joinGroup", {code})).rejects
+      .toMatchObject(denied);
+    const {code: newCode} = await owner.call<{code: string}>("createInvite", {
+      groupId,
+    });
+    await member.call("joinGroup", {code: newCode});
     expect(await memberCount()).toBe(5);
   });
 
@@ -156,6 +162,101 @@ describe("leaveGroup", () => {
 
   it("hides the group from outsiders", async () => {
     await expect(outsider.call("leaveGroup", {groupId}))
+      .rejects.toMatchObject(notFound);
+  });
+});
+
+describe("invite codes", () => {
+  const invite = async (user: TestUser, maxUses?: number) =>
+    (await user.call<{code: string}>("createInvite", {groupId, maxUses}))
+      .code;
+  const listed = async (user: TestUser) =>
+    (await user.call<{invites: {code: string}[]}>("listInvites", {groupId}))
+      .invites.map((i) => i.code);
+
+  it("stop working once they're cancelled", async () => {
+    const code = await invite(owner);
+    await admin.call("revokeInvite", {groupId, code});
+    await expect(outsider.call("joinGroup", {code}))
+      .rejects.toMatchObject(failedPrecondition);
+    // Cancelling again is fine.
+    await admin.call("revokeInvite", {groupId, code});
+    expect(await memberCount()).toBe(5);
+  });
+
+  it("can only be listed and cancelled by the owner and admins", async () => {
+    const code = await invite(owner);
+    for (const name of ["listInvites", "revokeInvite"]) {
+      await expect(member.call(name, {groupId, code}))
+        .rejects.toMatchObject(denied);
+      await expect(outsider.call(name, {groupId, code}))
+        .rejects.toMatchObject(notFound);
+    }
+    await outsider.call("joinGroup", {code});
+  });
+
+  it("can't be cancelled from another group", async () => {
+    const code = await invite(owner);
+    const other = await outsider.call<{groupId: string}>("createGroup", {
+      name: "Other",
+    });
+    await expect(
+      outsider.call("revokeInvite", {groupId: other.groupId, code})
+    ).rejects.toMatchObject(notFound);
+    expect(await listed(owner)).toContain(code);
+  });
+
+  it("stop working when whoever made them is removed", async () => {
+    const code = await invite(admin);
+    await owner.call("removeMember", {groupId, uid: admin.uid});
+    await expect(outsider.call("joinGroup", {code}))
+      .rejects.toMatchObject(failedPrecondition);
+    expect(await listed(owner)).not.toContain(code);
+
+    // Coming back as an admin doesn't turn the old code on again.
+    await admin.call("joinGroup", {code: await invite(owner)});
+    await owner.call("setMemberRole", {
+      groupId,
+      uid: admin.uid,
+      role: "admin",
+    });
+    await expect(outsider.call("joinGroup", {code}))
+      .rejects.toMatchObject(failedPrecondition);
+  });
+
+  it("stop working when whoever made them is demoted", async () => {
+    const code = await invite(admin);
+    await owner.call("setMemberRole", {
+      groupId,
+      uid: admin.uid,
+      role: "member",
+    });
+    await expect(outsider.call("joinGroup", {code}))
+      .rejects.toMatchObject(failedPrecondition);
+  });
+
+  it("are listed only while they work", async () => {
+    const [good, used, expired, cancelled] = [
+      await invite(admin),
+      await invite(owner, 1),
+      await invite(owner),
+      await invite(owner),
+    ];
+    await outsider.call("joinGroup", {code: used});
+    await adminDb.doc(`invites/${expired}`).update({
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    await owner.call("revokeInvite", {groupId, code: cancelled});
+
+    const codes = await listed(owner);
+    expect(codes).toContain(good);
+    for (const code of [used, expired, cancelled]) {
+      expect(codes).not.toContain(code);
+    }
+  });
+
+  it("that can't exist are just not found", async () => {
+    await expect(outsider.call("joinGroup", {code: "A/B"}))
       .rejects.toMatchObject(notFound);
   });
 });
