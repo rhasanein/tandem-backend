@@ -6,9 +6,10 @@ import ConfirmModal, { Confirmation } from '@/components/ConfirmModal';
 import ErrorText from '@/components/ErrorText';
 import { useSubmit } from '@/components/useSubmit';
 import Colors from '@/constants/Colors';
-import { Member, useGroup } from '@/context/GroupContext';
+import { Member, PendingRequest, useGroup } from '@/context/GroupContext';
 import { useSession } from '@/context/SessionContext';
 import {
+  answerJoinRequest,
   createInvite,
   Invite,
   leaveGroup,
@@ -18,7 +19,7 @@ import {
   setMemberRole,
   transferOwnership,
 } from '@/lib/api';
-import { canInvite, memberActions } from '@/lib/roles';
+import { canAnswerRequests, canInvite, memberActions } from '@/lib/roles';
 
 export default function MembersScreen() {
   const router = useRouter();
@@ -43,7 +44,7 @@ export default function MembersScreen() {
     if (can.makeAdmin) {
       actions.push({
         label: 'Make admin',
-        message: `Make ${firstName} an admin? They can invite people and remove members.`,
+        message: `Make ${firstName} an admin? They can invite people, let them in and remove members.`,
         button: 'Make admin',
         run: () => setMemberRole({ groupId, uid, role: 'admin' }),
       });
@@ -86,6 +87,19 @@ export default function MembersScreen() {
         <FontAwesome name="chevron-left" size={18} color="#6B6054" />
       </TouchableOpacity>
       <Text style={styles.title}>Group members</Text>
+
+      {canAnswerRequests(myRole) && (
+        <JoinRequests
+          groupId={groupId}
+          onDecline={({ id: uid, firstName }) =>
+            setConfirmation({
+              message: `Decline ${firstName}? They'll need a new invite to ask again.`,
+              button: 'Decline',
+              run: () => answerJoinRequest({ groupId, uid, accept: false }),
+            })
+          }
+        />
+      )}
 
       {members.map((member) => {
         const actions = actionsFor(member);
@@ -150,6 +164,53 @@ export default function MembersScreen() {
         onClose={() => setConfirmation(null)}
       />
     </ScrollView>
+  );
+}
+
+interface JoinRequestsProps {
+  groupId: string;
+  onDecline: (request: PendingRequest) => void;
+}
+
+function JoinRequests({ groupId, onDecline }: JoinRequestsProps) {
+  const { requests } = useGroup();
+  const { busy, error, submit } = useSubmit();
+
+  const accept = (uid: string) =>
+    submit(async () => {
+      await answerJoinRequest({ groupId, uid, accept: true });
+    });
+
+  return (
+    <View>
+      {requests.map((request) => (
+        <View key={request.id} style={styles.card}>
+          <Text style={styles.name}>{request.firstName} wants to join</Text>
+          <View style={styles.actions}>
+            <TouchableOpacity
+              style={styles.action}
+              onPress={() => accept(request.id)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={`Let in: ${request.firstName}`}
+            >
+              <Text style={styles.actionText}>Let in</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.action}
+              onPress={() => onDecline(request)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={`Decline: ${request.firstName}`}
+            >
+              <Text style={styles.actionText}>Decline</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+      {/* Stays up after the request is gone, to say who answered it first. */}
+      <ErrorText>{error}</ErrorText>
+    </View>
   );
 }
 

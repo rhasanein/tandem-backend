@@ -8,6 +8,7 @@ const mockMembers = [
   { id: 'adam', firstName: 'Adam', role: 'admin' },
   { id: 'mia', firstName: 'Mia', role: 'member' },
 ];
+const mockRequests = [{ id: 'nora', firstName: 'Nora' }];
 const mockUids = { owner: 'olivia', admin: 'adam', member: 'mia' };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
@@ -15,9 +16,10 @@ jest.mock('@/context/SessionContext', () => ({
   useSession: () => ({ user: { uid: mockUids[mockRole] }, membership: { role: mockRole } }),
 }));
 jest.mock('@/context/GroupContext', () => ({
-  useGroup: () => ({ groupId: 'g1', members: mockMembers }),
+  useGroup: () => ({ groupId: 'g1', members: mockMembers, requests: mockRequests }),
 }));
 jest.mock('@/lib/api', () => ({
+  answerJoinRequest: jest.fn(async () => ({})),
   listInvites: jest.fn(async () => ({ invites: [] })),
   removeMember: jest.fn(async () => ({})),
 }));
@@ -39,12 +41,22 @@ const labels = () =>
     .findAll((n) => typeof n.type !== 'string' && !!n.props.onPress && !!n.props.accessibilityLabel)
     .map((n) => n.props.accessibilityLabel)
     .filter((label) => label.includes(':'));
+const press = async (label) => {
+  const [button] = screen.root.findAll(
+    (n) => !!n.props.onPress && n.props.accessibilityLabel === label
+  );
+  await act(async () => button.props.onPress());
+};
+const confirm = async () => {
+  const modal = screen.root.find((n) => !!n.props.onConfirm);
+  await act(async () => modal.props.onConfirm());
+};
 const text = () => JSON.stringify(screen.toJSON());
 
 describe('MembersScreen', () => {
   it('gives admins only the buttons that would work', async () => {
     await open('admin');
-    expect([...new Set(labels())]).toEqual(['Remove: Mia']);
+    expect([...new Set(labels())]).toEqual(['Let in: Nora', 'Decline: Nora', 'Remove: Mia']);
     expect(text()).toContain('Invite codes');
     expect(text()).toContain('Leave group');
   });
@@ -62,17 +74,42 @@ describe('MembersScreen', () => {
     expect(text()).not.toContain('Leave group');
   });
 
+  it('lets someone in with one tap, but asks before declining', async () => {
+    await open('admin');
+    await press('Let in: Nora');
+    expect(api.answerJoinRequest).toHaveBeenCalledWith({
+      groupId: 'g1',
+      uid: 'nora',
+      accept: true,
+    });
+
+    api.answerJoinRequest.mockClear();
+    await press('Decline: Nora');
+    expect(api.answerJoinRequest).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.answerJoinRequest).toHaveBeenCalledWith({
+      groupId: 'g1',
+      uid: 'nora',
+      accept: false,
+    });
+  });
+
+  it('says so when another admin answered first', async () => {
+    api.answerJoinRequest.mockRejectedValueOnce({
+      code: 'functions/failed-precondition',
+      message: 'Adam already declined Nora.',
+    });
+    await open('owner');
+    await press('Let in: Nora');
+    expect(text()).toContain('Adam already declined Nora.');
+  });
+
   it('asks before removing someone', async () => {
     await open('owner');
-    const press = async (match) => {
-      const [button] = screen.root.findAll((n) => !!n.props.onPress && match(n.props));
-      await act(async () => button.props.onPress());
-    };
-    await press((p) => p.accessibilityLabel === 'Remove: Mia');
+    await press('Remove: Mia');
     expect(api.removeMember).not.toHaveBeenCalled();
 
-    const modal = screen.root.find((n) => !!n.props.onConfirm);
-    await act(async () => modal.props.onConfirm());
+    await confirm();
     expect(api.removeMember).toHaveBeenCalledWith({ groupId: 'g1', uid: 'mia' });
   });
 });

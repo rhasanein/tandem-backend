@@ -7,15 +7,22 @@ import {
   query,
   QueryConstraint,
   Timestamp,
+  where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Role } from '@/lib/roles';
+import { canAnswerRequests, type Role } from '@/lib/roles';
 import { useSession } from './SessionContext';
 
 export interface Member {
   id: string;
   firstName: string;
   role: Role;
+}
+
+/** Someone waiting to be let in. The id is their uid. */
+export interface PendingRequest {
+  id: string;
+  firstName: string;
 }
 
 export interface BucketItem {
@@ -47,6 +54,8 @@ interface GroupData {
   items: BucketItem[];
   memories: Memory[];
   activity: Activity[];
+  /** Always empty for people who can't answer them. */
+  requests: PendingRequest[];
 }
 
 const GroupContext = createContext<GroupData | undefined>(undefined);
@@ -109,9 +118,16 @@ export function GroupProvider({ children }: { children: React.ReactNode }) {
     orderBy('createdAt', 'desc'),
     limit(5)
   );
+  const requests = useGroupCollection<PendingRequest>(
+    canAnswerRequests(membership?.role) ? groupId : null,
+    'joinRequests',
+    null,
+    where('status', '==', 'pending'),
+    orderBy('createdAt')
+  );
 
   return (
-    <GroupContext.Provider value={{ groupId, members, items, memories, activity }}>
+    <GroupContext.Provider value={{ groupId, members, items, memories, activity, requests }}>
       {children}
     </GroupContext.Provider>
   );
