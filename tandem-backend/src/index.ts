@@ -12,9 +12,10 @@ export {
   transferOwnership,
 } from "./groups";
 export {
+  answerJoinRequest,
   createInvite,
-  joinGroup,
   listInvites,
+  requestToJoin,
   revokeInvite,
 } from "./invites";
 export {addBucketItem, completeBucketItem} from "./bucketList";

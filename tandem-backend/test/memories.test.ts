@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import {adminDb, newUserWithProfile, TestUser} from "./helpers";
+import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
 
 // A few bytes are enough: the emulator stores whatever we send, and the
 // rules only look at size and content type.
@@ -22,7 +22,7 @@ describe("memories", () => {
       name: "Trip",
     }));
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
-    await friend.call("joinGroup", {code});
+    await join(friend, code, owner);
   });
   afterAll(() =>
     Promise.all([owner.close(), friend.close(), outsider.close()])
@@ -108,7 +108,7 @@ describe("memories", () => {
   it("gives members photo links until they're removed", async () => {
     const guest = await newUserWithProfile("Gus");
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
-    await guest.call("joinGroup", {code});
+    await join(guest, code, owner);
     const photoPath = pathFor(owner);
     await owner.upload(photoPath, PHOTO, "image/jpeg");
     const {memoryId} = await owner.call<{memoryId: string}>("createMemory", {

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it} from "vitest";
-import {adminDb, newUserWithProfile, TestUser} from "./helpers";
+import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
 
 /**
  * Group roles end to end. Every test starts from a fresh group with an
@@ -22,7 +22,7 @@ beforeEach(async () => {
   }));
   const {code} = await owner.call<{code: string}>("createInvite", {groupId});
   for (const user of [admin, admin2, member, member2]) {
-    await user.call("joinGroup", {code});
+    await join(user, code, owner);
   }
   for (const user of [admin, admin2]) {
     await owner.call("setMemberRole", {groupId, uid: user.uid, role: "admin"});
@@ -142,12 +142,12 @@ describe("leaveGroup", () => {
     expect(await memberCount()).toBe(4);
 
     // Otherwise leaving first would be a way around being removed.
-    await expect(member.call("joinGroup", {code})).rejects
+    await expect(member.call("requestToJoin", {code})).rejects
       .toMatchObject(denied);
     const {code: newCode} = await owner.call<{code: string}>("createInvite", {
       groupId,
     });
-    await member.call("joinGroup", {code: newCode});
+    await join(member, newCode, owner);
     expect(await memberCount()).toBe(5);
   });
 
@@ -177,7 +177,7 @@ describe("invite codes", () => {
   it("stop working once they're cancelled", async () => {
     const code = await invite(owner);
     await admin.call("revokeInvite", {groupId, code});
-    await expect(outsider.call("joinGroup", {code}))
+    await expect(outsider.call("requestToJoin", {code}))
       .rejects.toMatchObject(failedPrecondition);
     // Cancelling again is fine.
     await admin.call("revokeInvite", {groupId, code});
@@ -192,7 +192,7 @@ describe("invite codes", () => {
       await expect(outsider.call(name, {groupId, code}))
         .rejects.toMatchObject(notFound);
     }
-    await outsider.call("joinGroup", {code});
+    await outsider.call("requestToJoin", {code});
   });
 
   it("can't be cancelled from another group", async () => {
@@ -209,18 +209,18 @@ describe("invite codes", () => {
   it("stop working when whoever made them is removed", async () => {
     const code = await invite(admin);
     await owner.call("removeMember", {groupId, uid: admin.uid});
-    await expect(outsider.call("joinGroup", {code}))
+    await expect(outsider.call("requestToJoin", {code}))
       .rejects.toMatchObject(failedPrecondition);
     expect(await listed(owner)).not.toContain(code);
 
     // Coming back as an admin doesn't turn the old code on again.
-    await admin.call("joinGroup", {code: await invite(owner)});
+    await join(admin, await invite(owner), owner);
     await owner.call("setMemberRole", {
       groupId,
       uid: admin.uid,
       role: "admin",
     });
-    await expect(outsider.call("joinGroup", {code}))
+    await expect(outsider.call("requestToJoin", {code}))
       .rejects.toMatchObject(failedPrecondition);
   });
 
@@ -231,7 +231,7 @@ describe("invite codes", () => {
       uid: admin.uid,
       role: "member",
     });
-    await expect(outsider.call("joinGroup", {code}))
+    await expect(outsider.call("requestToJoin", {code}))
       .rejects.toMatchObject(failedPrecondition);
   });
 
@@ -242,7 +242,7 @@ describe("invite codes", () => {
       await invite(owner),
       await invite(owner),
     ];
-    await outsider.call("joinGroup", {code: used});
+    await outsider.call("requestToJoin", {code: used});
     await adminDb.doc(`invites/${expired}`).update({
       expiresAt: new Date(Date.now() - 1000),
     });
@@ -256,7 +256,7 @@ describe("invite codes", () => {
   });
 
   it("that can't exist are just not found", async () => {
-    await expect(outsider.call("joinGroup", {code: "A/B"}))
+    await expect(outsider.call("requestToJoin", {code: "A/B"}))
       .rejects.toMatchObject(notFound);
   });
 });

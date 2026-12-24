@@ -5,6 +5,7 @@ import {db} from "./admin";
 import {runTransaction} from "./transactions";
 import {
   creatorCanStillInvite,
+  joinRequestRef,
   MAX_GROUP_SIZE,
   memberRef,
   requireProfileName,
@@ -72,18 +73,17 @@ export const createInvite = onCall(async (request) => {
 });
 
 /**
- * Joins the group an invite code points to.
+ * Asks to join the group an invite code points to. The code only gets someone
+ * as far as asking: the owner or an admin lets them in with
+ * `answerJoinRequest`.
  *
- * Everything happens in one transaction: read the invite, the group, whoever
- * made the invite, and the caller's profile, membership and any past removal;
- * check the invite still counts, its expiry, use count and the group size;
- * then write the member doc and bump both counters. If two people use the
- * last slot of an invite at the same moment, Firestore runs the transactions
- * one after the other (or aborts and retries one), so the second one sees
- * the updated `uses` and is rejected. The counters can never go
- * past their limits.
+ * The code is checked and counted here, in one transaction with the request.
+ * If two people use the last slot of an invite at the same moment, Firestore
+ * runs the transactions one after the other (or aborts and retries one), so
+ * the second one sees the updated `uses` and is rejected. After this the code
+ * doesn't matter: cancelling it doesn't touch requests already sent with it.
  */
-export const joinGroup = onCall(async (request) => {
+export const requestToJoin = onCall(async (request) => {
   const uid = requireAuth(request.auth);
   const data = requireObject(request.data);
   const code = parseCode(data);
@@ -95,21 +95,25 @@ export const joinGroup = onCall(async (request) => {
       throw new HttpsError("not-found", "Invite code not found.");
     }
     const groupId = invite.get("groupId") as string;
-    const groupRef = db.doc(`groups/${groupId}`);
+    const requestRef = joinRequestRef(groupId, uid);
 
-    const [group, member, removal, creator] = await tx.getAll(
-      groupRef,
+    const [group, member, removal, creator, previous] = await tx.getAll(
+      db.doc(`groups/${groupId}`),
       memberRef(groupId, uid),
       removalRef(groupId, uid),
-      memberRef(groupId, invite.get("createdBy") as string)
+      memberRef(groupId, invite.get("createdBy") as string),
+      requestRef
     );
     const firstName = await requireProfileName(tx, uid);
 
-    // Joining twice is a no-op, not an error. That makes the call safe to
+    // Asking twice is a no-op, not an error. That makes the call safe to
     // retry (for example after a flaky network) and it doesn't use up the
     // invite again.
     if (member.exists) {
-      return {groupId, alreadyMember: true};
+      return {groupId, status: "accepted"};
+    }
+    if (previous.get("status") === "pending") {
+      return {groupId, status: "pending"};
     }
     if (!group.exists) {
       throw new HttpsError("not-found", "This group no longer exists.");
@@ -117,15 +121,25 @@ export const joinGroup = onCall(async (request) => {
     if ((invite.get("expiresAt") as Timestamp).toMillis() < Date.now()) {
       throw new HttpsError("failed-precondition", "This invite has expired.");
     }
-    // If they left or were removed, only an invite created after that works.
+    // If they left, were removed or were declined, only an invite created
+    // after that works.
+    const invitedAt = (invite.get("createdAt") as Timestamp).toMillis();
     if (
       removal.exists &&
-      (invite.get("createdAt") as Timestamp).toMillis() <=
-        (removal.get("removedAt") as Timestamp).toMillis()
+      invitedAt <= (removal.get("removedAt") as Timestamp).toMillis()
     ) {
       throw new HttpsError(
         "permission-denied",
         "This invite is from before you left the group. Ask for a new one."
+      );
+    }
+    if (
+      previous.get("status") === "declined" &&
+      invitedAt <= (previous.get("answeredAt") as Timestamp).toMillis()
+    ) {
+      throw new HttpsError(
+        "permission-denied",
+        "This group declined your request. Ask for a new invite to try again."
       );
     }
     if (invite.get("revokedAt") || !creatorCanStillInvite(invite, creator)) {
@@ -138,19 +152,84 @@ export const joinGroup = onCall(async (request) => {
     if (maxUses !== null && invite.get("uses") >= maxUses) {
       throw new HttpsError("resource-exhausted", "This invite is used up.");
     }
-    if (group.get("memberCount") >= MAX_GROUP_SIZE) {
-      throw new HttpsError("resource-exhausted", "This group is full.");
-    }
 
-    tx.create(memberRef(groupId, uid), {
+    tx.set(requestRef, {
       uid,
       firstName,
-      role: "member",
-      joinedAt: FieldValue.serverTimestamp(),
+      groupName: group.get("name"),
+      status: "pending",
+      createdAt: FieldValue.serverTimestamp(),
+      answeredBy: null,
+      answeredByName: null,
+      answeredAt: null,
     });
-    tx.update(groupRef, {memberCount: FieldValue.increment(1)});
     tx.update(inviteRef, {uses: FieldValue.increment(1)});
-    return {groupId, alreadyMember: false};
+    return {groupId, status: "pending"};
+  });
+});
+
+/**
+ * Lets someone into the group, or declines them. Owner and admins only.
+ *
+ * Two admins can answer the same request at the same moment. The request is
+ * read and answered in one transaction, so only the first answer counts. The
+ * second admin gets a no-op if they agreed, or an error naming who answered
+ * if they didn't, so nobody thinks they declined someone who's now in the
+ * group.
+ *
+ * The group size is checked here and not when asking, because this is what
+ * fills a seat.
+ */
+export const answerJoinRequest = onCall(async (request) => {
+  const uid = requireAuth(request.auth);
+  const data = requireObject(request.data);
+  const groupId = requireString(data, "groupId", 128);
+  const targetUid = requireString(data, "uid", 128);
+  if (typeof data.accept !== "boolean") {
+    throw new HttpsError("invalid-argument", "accept must be true or false.");
+  }
+  const answer = data.accept ? "accepted" : "declined";
+
+  return runTransaction(async (tx) => {
+    const me = await requirePermission(tx, groupId, uid, "request:answer");
+    const groupRef = db.doc(`groups/${groupId}`);
+    const requestRef = joinRequestRef(groupId, targetUid);
+    const [group, joinRequest] = await tx.getAll(groupRef, requestRef);
+    if (!joinRequest.exists) {
+      throw new HttpsError("not-found", "Join request not found.");
+    }
+    const firstName = joinRequest.get("firstName") as string;
+    const status = joinRequest.get("status") as string;
+
+    if (status === answer) {
+      return {uid: targetUid, status, alreadyAnswered: true};
+    }
+    if (status !== "pending") {
+      throw new HttpsError(
+        "failed-precondition",
+        `${joinRequest.get("answeredByName")} already ${status} ${firstName}.`
+      );
+    }
+
+    if (answer === "accepted") {
+      if (group.get("memberCount") >= MAX_GROUP_SIZE) {
+        throw new HttpsError("resource-exhausted", "This group is full.");
+      }
+      tx.create(memberRef(groupId, targetUid), {
+        uid: targetUid,
+        firstName,
+        role: "member",
+        joinedAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(groupRef, {memberCount: FieldValue.increment(1)});
+    }
+    tx.update(requestRef, {
+      status: answer,
+      answeredBy: uid,
+      answeredByName: me.firstName,
+      answeredAt: FieldValue.serverTimestamp(),
+    });
+    return {uid: targetUid, status: answer, alreadyAnswered: false};
   });
 });
 

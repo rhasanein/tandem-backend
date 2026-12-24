@@ -22,6 +22,7 @@ export type Permission =
   | "content:write"
   | "invite:create"
   | "invite:manage"
+  | "request:answer"
   | "member:remove"
   | "role:assign"
   | "ownership:transfer";
@@ -34,6 +35,7 @@ const PERMISSIONS: Record<Permission, readonly Role[]> = {
   "content:write": ["owner", "admin", "member"],
   "invite:create": ["owner", "admin"],
   "invite:manage": ["owner", "admin"],
+  "request:answer": ["owner", "admin"],
   "member:remove": ["owner", "admin"],
   "role:assign": ["owner"],
   "ownership:transfer": ["owner"],
@@ -80,14 +82,28 @@ export function memberRef(groupId: string, uid: string): DocumentReference {
 }
 
 /**
- * Reference to the record of someone leaving or being removed. `joinGroup`
- * uses it to block their old invites.
+ * Reference to the record of someone leaving or being removed.
+ * `requestToJoin` uses it to block their old invites.
  * @param {string} groupId The group.
  * @param {string} uid The user who left or was removed.
  * @return {DocumentReference} groups/{groupId}/removals/{uid}
  */
 export function removalRef(groupId: string, uid: string): DocumentReference {
   return db.doc(`groups/${groupId}/removals/${uid}`);
+}
+
+/**
+ * Reference to someone's request to join. The uid is the document ID, so
+ * nobody can have two requests in the same group.
+ * @param {string} groupId The group.
+ * @param {string} uid The user asking to join.
+ * @return {DocumentReference} groups/{groupId}/joinRequests/{uid}
+ */
+export function joinRequestRef(
+  groupId: string,
+  uid: string
+): DocumentReference {
+  return db.doc(`groups/${groupId}/joinRequests/${uid}`);
 }
 
 /**
