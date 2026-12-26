@@ -20,6 +20,19 @@ beforeAll(async () => {
       uid: "bob",
       role: "member",
     });
+    // Every path below gets a slot, so each test fails for its own reason.
+    for (const [file, uid] of [
+      ["new.jpg", "bob"],
+      ["doc.jpg", "bob"],
+      ["big.jpg", "bob"],
+      ["existing.jpg", "bob"],
+      ["eve.jpg", "eve"],
+      ["alices.jpg", "alice"],
+    ]) {
+      await setDoc(doc(ctx.firestore(), `groups/${G}/uploadSlots/${file}`), {
+        uid,
+      });
+    }
     await uploadBytes(
       ref(ctx.storage(), `groups/${G}/uploads/bob/existing.jpg`),
       IMG,
@@ -39,7 +52,11 @@ describe("storage rules", () => {
   it("a member can't upload into someone else's folder", () =>
     assertFails(upload("bob", `groups/${G}/uploads/alice/new.jpg`)));
   it("an outsider can't upload", () =>
-    assertFails(upload("eve", `groups/${G}/uploads/eve/new.jpg`)));
+    assertFails(upload("eve", `groups/${G}/uploads/eve/eve.jpg`)));
+  it("a photo needs a slot, and it has to be your own", async () => {
+    await assertFails(upload("bob", `groups/${G}/uploads/bob/none.jpg`));
+    await assertFails(upload("bob", `groups/${G}/uploads/bob/alices.jpg`));
+  });
   it("non-images are rejected", () =>
     assertFails(
       upload("bob", `groups/${G}/uploads/bob/doc.jpg`, {

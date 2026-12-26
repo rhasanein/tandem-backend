@@ -1,7 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
-import { collection, doc } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
-import { auth, db, functions, storage } from './firebase';
+import { functions, storage } from './firebase';
 import { withRetry } from './retry';
 import type { Role } from './roles';
 
@@ -80,21 +79,18 @@ export const getPhotoUrls = callable<
   { urls: Record<string, string>; expiresAt: string }
 >('getPhotoUrls');
 
-const EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/heic': 'heic',
-};
+const startPhotoUpload = callable<
+  { groupId: string; contentType: string },
+  { photoPath: string }
+>('startPhotoUpload');
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 
 /** Uploads a photo to the caller's folder in the group and returns its path. */
 export async function uploadPhoto(groupId: string, uri: string): Promise<string> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Not signed in');
   const blob = await (await fetch(uri)).blob();
-  const contentType = EXTENSIONS[blob.type] ? blob.type : 'image/jpeg';
-  const name = doc(collection(db, 'ids')).id;
-  const path = `groups/${groupId}/uploads/${uid}/${name}.${EXTENSIONS[contentType]}`;
-  await uploadBytes(ref(storage, path), blob, { contentType });
-  return path;
+  const contentType = PHOTO_TYPES.includes(blob.type) ? blob.type : 'image/jpeg';
+  const { photoPath } = await startPhotoUpload({ groupId, contentType });
+  await uploadBytes(ref(storage, photoPath), blob, { contentType });
+  return photoPath;
 }

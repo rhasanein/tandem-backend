@@ -1,9 +1,10 @@
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {getStorage} from "firebase-admin/storage";
 import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
+import {countTowardsLimit} from "./limits";
 import {runTransaction} from "./transactions";
 import {memberRef, requirePermission} from "./membership";
 import {
@@ -22,14 +23,54 @@ const UPLOAD_PATH = new RegExp(
     "\\.(jpe?g|png|webp|heic)$"
 );
 
+const EXTENSIONS = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/heic", "heic"],
+]);
+
+/**
+ * Gives the caller a place to upload one photo to.
+ *
+ * Photos go straight to Cloud Storage, and storage.rules can't count them. So
+ * the counting happens here, and the rules only accept an upload that has a
+ * slot. Files can't be overwritten, so one slot is one photo.
+ */
+export const startPhotoUpload = onCall(async (request) => {
+  const uid = requireAuth(request.auth);
+  const data = requireObject(request.data);
+  const groupId = requireString(data, "groupId", 128);
+  const contentType = requireString(data, "contentType", 50);
+  const extension = EXTENSIONS.get(contentType);
+  if (!extension) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Photos must be JPEG, PNG, WebP or HEIC."
+    );
+  }
+
+  const fileName = `${randomUUID()}.${extension}`;
+  await runTransaction(async (tx) => {
+    await requirePermission(tx, groupId, uid, "content:write");
+    await countTowardsLimit(tx, uid, "photos");
+    tx.create(db.doc(`groups/${groupId}/uploadSlots/${fileName}`), {
+      uid,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return {photoPath: `groups/${groupId}/uploads/${uid}/${fileName}`};
+});
+
 /**
  * Turns an uploaded photo into a memory.
  *
- * Upload flow, in two steps:
- * 1. The app uploads the photo straight to Cloud Storage. storage.rules
- *    checks membership, file type and size, so big files never pass
- *    through a function.
- * 2. The app calls this function with the photo's path. We check the path
+ * Upload flow, in three steps:
+ * 1. The app asks `startPhotoUpload` where to put the photo.
+ * 2. It uploads the photo there, straight to Cloud Storage. storage.rules
+ *    checks the slot, membership, file type and size, so big files never
+ *    pass through a function.
+ * 3. The app calls this function with the photo's path. We check the path
  *    is the caller's own upload in this group, confirm the file really
  *    exists and is an image, then write the memory and its feed entry in
  *    one transaction.

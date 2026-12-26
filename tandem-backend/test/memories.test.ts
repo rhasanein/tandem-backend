@@ -1,10 +1,13 @@
 import {randomUUID} from "node:crypto";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
-
-// A few bytes are enough: the emulator stores whatever we send, and the
-// rules only look at size and content type.
-const PHOTO = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+import {
+  adminDb,
+  join,
+  newUserWithProfile,
+  PHOTO,
+  TestUser,
+  uploadPhoto,
+} from "./helpers";
 
 describe("memories", () => {
   let owner: TestUser;
@@ -36,8 +39,7 @@ describe("memories", () => {
       groupId,
       title: "Hike the Dish",
     });
-    const photoPath = pathFor(friend);
-    await friend.upload(photoPath, PHOTO, "image/jpeg");
+    const photoPath = await uploadPhoto(friend, groupId);
 
     const result = await friend.call<{memoryId: string}>("createMemory", {
       groupId,
@@ -65,8 +67,7 @@ describe("memories", () => {
   });
 
   it("is idempotent for the same upload", async () => {
-    const photoPath = pathFor(owner);
-    await owner.upload(photoPath, PHOTO, "image/jpeg");
+    const photoPath = await uploadPhoto(owner, groupId);
     const first = await owner.call<{memoryId: string}>("createMemory", {
       groupId,
       photoPath,
@@ -82,8 +83,7 @@ describe("memories", () => {
   });
 
   it("won't attach someone else's upload", async () => {
-    const photoPath = pathFor(owner);
-    await owner.upload(photoPath, PHOTO, "image/jpeg");
+    const photoPath = await uploadPhoto(owner, groupId);
     await expect(
       friend.call("createMemory", {groupId, photoPath})
     ).rejects.toMatchObject({code: "functions/invalid-argument"});
@@ -99,9 +99,23 @@ describe("memories", () => {
     ).rejects.toBeTruthy();
   });
 
-  it("rejects non-images at upload time", async () => {
+  it("only gives upload slots to members, for photos", async () => {
     await expect(
-      friend.upload(pathFor(friend), PHOTO, "application/pdf")
+      outsider.call("startPhotoUpload", {groupId, contentType: "image/jpeg"})
+    ).rejects.toMatchObject({code: "functions/not-found"});
+    for (const contentType of ["image/svg+xml", "constructor"]) {
+      await expect(friend.call("startPhotoUpload", {groupId, contentType}))
+        .rejects.toMatchObject({code: "functions/invalid-argument"});
+    }
+  });
+
+  it("rejects non-images at upload time", async () => {
+    const {photoPath} = await friend.call<{photoPath: string}>(
+      "startPhotoUpload",
+      {groupId, contentType: "image/jpeg"}
+    );
+    await expect(
+      friend.upload(photoPath, PHOTO, "application/pdf")
     ).rejects.toMatchObject({code: "storage/unauthorized"});
   });
 
@@ -109,8 +123,7 @@ describe("memories", () => {
     const guest = await newUserWithProfile("Gus");
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
     await join(guest, code, owner);
-    const photoPath = pathFor(owner);
-    await owner.upload(photoPath, PHOTO, "image/jpeg");
+    const photoPath = await uploadPhoto(owner, groupId);
     const {memoryId} = await owner.call<{memoryId: string}>("createMemory", {
       groupId,
       photoPath,

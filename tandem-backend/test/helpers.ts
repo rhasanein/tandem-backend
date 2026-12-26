@@ -36,6 +36,10 @@ if (getApps().length === 0) {
 /** Admin Firestore, used by tests to inspect what functions wrote. */
 export const adminDb = getFirestore();
 
+// A few bytes are enough: the emulator stores whatever we send, and the
+// rules only look at size and content type.
+export const PHOTO = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
 export interface TestUser {
   uid: string;
   /** Calls a callable function as this user. Resolves to its return value. */
@@ -134,4 +138,22 @@ export async function join(
     uid: user.uid,
     accept: true,
   });
+}
+
+/**
+ * Uploads a photo the way the app does: gets a slot, then uploads to it.
+ * @param {TestUser} user Who's uploading.
+ * @param {string} groupId The group.
+ * @return {Promise<string>} The photo's path.
+ */
+export async function uploadPhoto(
+  user: TestUser,
+  groupId: string
+): Promise<string> {
+  const {photoPath} = await user.call<{photoPath: string}>(
+    "startPhotoUpload",
+    {groupId, contentType: "image/jpeg"}
+  );
+  await user.upload(photoPath, PHOTO, "image/jpeg");
+  return photoPath;
 }
