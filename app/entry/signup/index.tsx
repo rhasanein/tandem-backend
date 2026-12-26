@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import Button from '@/components/Button';
 import ErrorText from '@/components/ErrorText';
-import LogoCircles from '@/components/LogoCircles';
+import Field from '@/components/Field';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { useSubmit } from '@/components/useSubmit';
 import { useSession } from '@/context/SessionContext';
 import { createProfile } from '@/lib/api';
@@ -40,89 +43,52 @@ export default function SignUpScreen() {
     });
 
   return (
-    <View style={styles.container}>
-      <View style={styles.logoContainer}>
-        <LogoCircles />
-      </View>
-      <View style={styles.inputContainer}>
-        <TextInput
-          placeholder="Name"
-          placeholderTextColor="#222"
-          style={styles.input}
+    <Screen
+      topInset={false}
+      footer={
+        <Button
+          label={busy ? 'Creating your account...' : 'Create account'}
+          onPress={signUp}
+          disabled={busy || !name.trim()}
+        />
+      }
+    >
+      <Text variant="title">Create your account</Text>
+      <View style={styles.form}>
+        <Field
+          label="First name"
           value={name}
           onChangeText={setName}
+          autoComplete="given-name"
+          maxLength={50}
         />
         {/* Someone who has an account but no profile only needs a name. */}
         {(!user || busy) && (
           <>
-            <TextInput
-              placeholder="Email Address"
-              placeholderTextColor="#222"
-              style={styles.input}
+            <Field
+              label="Email"
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="email"
               keyboardType="email-address"
             />
-            <TextInput
-              placeholder="Password"
-              placeholderTextColor="#222"
-              secureTextEntry
-              style={styles.input}
+            <Field
+              label="Password"
               value={password}
               onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="new-password"
             />
           </>
         )}
+        <ErrorText>{error}</ErrorText>
       </View>
-      <ErrorText>{error}</ErrorText>
-      <TouchableOpacity
-        style={styles.signUpButton}
-        onPress={signUp}
-        disabled={busy || !name.trim()}
-        accessibilityRole="button"
-      >
-        <Text style={styles.signUpText}>{busy ? 'Signing Up...' : 'Sign Up'}</Text>
-      </TouchableOpacity>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FDF3EC',
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  inputContainer: {
-    gap: 24,
-    marginBottom: 40,
-  },
-  input: {
-    backgroundColor: '#E5DED8',
-    borderRadius: 20,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#222',
-  },
-  signUpButton: {
-    backgroundColor: '#FFB6B6',
-    borderRadius: 20,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  signUpText: {
-    color: '#222',
-    fontSize: 18,
-    fontWeight: '700',
-  },
+  form: { marginTop: 28, gap: 18 },
 });

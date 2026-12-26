@@ -1,13 +1,23 @@
 import { Redirect, Tabs } from 'expo-router';
-import { FontAwesome } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Loading from '@/components/Loading';
+import { circleColors, colors, fonts } from '@/constants/theme';
 import { useGroup } from '@/context/GroupContext';
 import { homeRoute, useSession } from '@/context/SessionContext';
-import Colors from '../../constants/Colors';
+type IconName = keyof typeof Ionicons.glyphMap;
+
+/** Filled in on the tab you're on. */
+const icon =
+  (active: IconName, inactive: IconName) =>
+  ({ focused, color, size }: { focused: boolean; color: string; size: number }) => (
+    <Ionicons name={focused ? active : inactive} size={size} color={color} />
+  );
 
 export default function TabsLayout() {
   const session = useSession();
   const { requests } = useGroup();
+  const { bottom } = useSafeAreaInsets();
   // This also runs if they sign out or get removed while the app is open.
   if (!session.ready) return <Loading />;
   if (!session.user || !session.profile || !session.membership) {
@@ -16,42 +26,40 @@ export default function TabsLayout() {
 
   return (
     <Tabs
-      screenOptions={({ route }) => ({
+      screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#FFADAD',
-        tabBarInactiveTintColor: '#000',
+        tabBarActiveTintColor: colors.ink,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarLabelPosition: 'below-icon',
         tabBarStyle: {
-          backgroundColor: Colors.light.tab,
-          height: 75,
+          height: 62 + bottom,
+          paddingTop: 6,
+          backgroundColor: colors.surface,
+          borderTopColor: colors.line,
         },
-        tabBarIcon: ({ color, size }) => {
-          let iconName: keyof typeof FontAwesome.glyphMap = 'circle';
-
-          switch (route.name) {
-            case 'explore':
-              iconName = 'compass';
-              break;
-            case 'bucket':
-              iconName = 'archive';
-              break;
-            case 'friends':
-              iconName = 'users';
-              break;
-            case 'profile':
-              iconName = 'user';
-              break;
-          }
-
-          return <FontAwesome name={iconName} size={size} color={color} />;
-        },
-      })}
+        tabBarLabelStyle: { fontFamily: fonts.strong, fontSize: 12, lineHeight: 16 },
+        tabBarBadgeStyle: { backgroundColor: circleColors[0], color: colors.ink },
+      }}
     >
-      <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
-      <Tabs.Screen name="bucket" options={{ title: 'Bucket' }} />
+      <Tabs.Screen
+        name="explore"
+        options={{ title: 'Home', tabBarIcon: icon('home', 'home-outline') }}
+      />
+      <Tabs.Screen
+        name="bucket"
+        options={{
+          title: 'Bucket list',
+          tabBarIcon: icon('checkmark-circle', 'checkmark-circle-outline'),
+        }}
+      />
       <Tabs.Screen
         name="profile"
-        // Shows owners and admins that someone is waiting to be let in.
-        options={{ title: 'Profile', tabBarBadge: requests.length || undefined }}
+        options={{
+          title: 'Profile',
+          tabBarIcon: icon('person', 'person-outline'),
+          // Shows owners and admins that someone is waiting to be let in.
+          tabBarBadge: requests.length || undefined,
+        }}
       />
     </Tabs>
   );

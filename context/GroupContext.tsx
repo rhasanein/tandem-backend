@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   collection,
+  doc,
   limit,
   onSnapshot,
   orderBy,
@@ -31,12 +32,16 @@ export interface BucketItem {
   /** null means it's on the shared list. */
   ownerUid: string | null;
   completed: boolean;
+  completedBy: string | null;
 }
 
 export interface Memory {
   id: string;
   photoPath: string;
+  /** The thing on the list it's a photo of. */
+  itemId: string | null;
   itemTitle: string | null;
+  createdBy: string;
   createdByName: string;
   createdAt: Timestamp;
 }
@@ -44,12 +49,16 @@ export interface Memory {
 export interface Activity {
   id: string;
   type: 'item_added' | 'item_completed' | 'memory_added';
+  actorUid: string;
   actorName: string;
   itemTitle: string | null;
+  createdAt: Timestamp;
 }
 
 interface GroupData {
   groupId: string | null;
+  /** Empty until it loads. */
+  groupName: string;
   members: Member[];
   items: BucketItem[];
   memories: Memory[];
@@ -59,6 +68,20 @@ interface GroupData {
 }
 
 const GroupContext = createContext<GroupData | undefined>(undefined);
+
+function useGroupName(groupId: string | null) {
+  const [name, setName] = useState('');
+  useEffect(() => {
+    setName('');
+    if (!groupId) return;
+    return onSnapshot(
+      doc(db, 'groups', groupId),
+      (snap) => setName(snap.get('name') ?? ''),
+      (err) => console.warn('group listener stopped', err.code)
+    );
+  }, [groupId]);
+  return name;
+}
 
 /** Live list of a collection inside the group. */
 function useGroupCollection<T>(
@@ -90,6 +113,7 @@ function useGroupCollection<T>(
 export function GroupProvider({ children }: { children: React.ReactNode }) {
   const { membership, recheckMembership } = useSession();
   const groupId = membership?.groupId ?? null;
+  const groupName = useGroupName(groupId);
   // One listener is enough to notice they were removed. Their own membership
   // query notices too, but it can take several seconds.
   const members = useGroupCollection<Member>(
@@ -116,7 +140,7 @@ export function GroupProvider({ children }: { children: React.ReactNode }) {
     'activity',
     null,
     orderBy('createdAt', 'desc'),
-    limit(5)
+    limit(10)
   );
   const requests = useGroupCollection<PendingRequest>(
     canAnswerRequests(membership?.role) ? groupId : null,
@@ -127,7 +151,9 @@ export function GroupProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <GroupContext.Provider value={{ groupId, members, items, memories, activity, requests }}>
+    <GroupContext.Provider
+      value={{ groupId, groupName, members, items, memories, activity, requests }}
+    >
       {children}
     </GroupContext.Provider>
   );

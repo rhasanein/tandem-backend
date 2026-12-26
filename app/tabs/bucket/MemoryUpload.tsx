@@ -1,19 +1,25 @@
-import React, { useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Alert, Platform } from 'react-native';
-import { FontAwesome } from '@expo/vector-icons';
-import Colors from '../../../constants/Colors';
+import { useRef, useState } from 'react';
+import { Alert, Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import Button from '@/components/Button';
 import ErrorText from '@/components/ErrorText';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { useSubmit } from '@/components/useSubmit';
+import { colors } from '@/constants/theme';
 import { useGroup } from '@/context/GroupContext';
+import { useSession } from '@/context/SessionContext';
 import { createMemory, uploadPhoto } from '@/lib/api';
+import { personColor } from '@/lib/people';
 
 export default function MemoryUpload() {
   const { activity, itemId } = useLocalSearchParams<{ activity?: string; itemId?: string }>();
   const router = useRouter();
   const [photo, setPhoto] = useState<string | null>(null);
-  const { groupId } = useGroup();
+  const { groupId, members } = useGroup();
+  const { user } = useSession();
   const { busy, error, submit } = useSubmit();
   // Where the current photo was uploaded, so trying again doesn't upload it
   // twice or post the same memory twice.
@@ -76,10 +82,6 @@ export default function MemoryUpload() {
     }
   };
 
-  const removePhoto = () => {
-    setPhoto(null);
-  };
-
   const handlePostMemory = () =>
     submit(async () => {
       if (!photo || !groupId) return;
@@ -93,119 +95,78 @@ export default function MemoryUpload() {
     });
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Keep a memory</Text>
-      <Text style={styles.subtitle}>Capture this moment with your group</Text>
-      <View style={styles.photoContainer}>
-        <TouchableOpacity
-          style={styles.photoBox}
-          onPress={handlePickPhoto}
-          accessibilityRole="button"
-          accessibilityLabel="Choose a photo"
-        >
-          {photo ? (
-            <Image source={{ uri: photo }} style={styles.photo} />
-          ) : (
-            <FontAwesome name="camera" size={48} color="#6B6054" />
-          )}
-        </TouchableOpacity>
-        {photo && (
-          <TouchableOpacity style={styles.removeButton} onPress={removePhoto}>
-            <FontAwesome name="times-circle" size={24} color="#FF4D4F" />
-          </TouchableOpacity>
-        )}
-      </View>
-      <View style={styles.placeholder} />
-      <Text style={styles.completedText}>
-        You just completed: <Text style={{ fontWeight: 'bold' }}>{activity || 'a bucket list item'}</Text>.
-      </Text>
-      <ErrorText>{error}</ErrorText>
-      <TouchableOpacity
-        style={styles.postButton}
-        onPress={handlePostMemory}
-        disabled={busy || !photo}
+    <Screen
+      heroColor={personColor(members, user?.uid)}
+      hero={
+        <>
+          <Text variant="hero">You did it!</Text>
+          <Text style={styles.intro}>
+            Add a photo of <Text variant="strong">{activity || 'what you did'}</Text> so everyone
+            remembers it.
+          </Text>
+        </>
+      }
+      footer={
+        <>
+          <Button
+            label={busy ? 'Sharing...' : 'Share with the group'}
+            onPress={handlePostMemory}
+            disabled={busy || !photo}
+          />
+          <Button label="Skip the photo" variant="quiet" onPress={() => router.back()} />
+        </>
+      }
+    >
+      <Pressable
+        style={[styles.photoBox, !photo && styles.emptyBox]}
+        onPress={handlePickPhoto}
+        disabled={busy}
         accessibilityRole="button"
+        accessibilityLabel={photo ? 'Change the photo' : 'Choose a photo'}
       >
-        <Text style={styles.postButtonText}>{busy ? 'Posting...' : 'Post Memory'}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity onPress={() => router.back()}>
-        <Text style={styles.skipText}>Skip for now</Text>
-      </TouchableOpacity>
-    </View>
+        {photo ? (
+          <>
+            <Image source={{ uri: photo }} style={styles.photo} />
+            <View style={styles.change}>
+              <Text variant="strong" style={styles.changeText}>
+                Change
+              </Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <Ionicons name="camera-outline" size={40} color={colors.ink} />
+            <Text variant="strong">Choose a photo</Text>
+          </>
+        )}
+      </Pressable>
+      <ErrorText>{error}</ErrorText>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FDF3EC',
-    alignItems: 'center',
-    paddingTop: 60,
-    paddingHorizontal: 20,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    marginBottom: 8,
-    color: '#222',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#6B6054',
-    marginBottom: 24,
-  },
-  photoContainer: {
-    position: 'relative',
-    marginBottom: 24,
-  },
+  intro: { marginTop: 10 },
   photoBox: {
-    width: 200,
-    height: 150,
-    backgroundColor: '#fff',
-    borderRadius: 8,
+    width: '100%',
+    aspectRatio: 4 / 3,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    overflow: 'hidden',
+    borderRadius: 24,
+    backgroundColor: colors.surface,
   },
-  photo: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 8,
-  },
-  removeButton: {
+  emptyBox: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.muted },
+  photo: { width: '100%', height: '100%' },
+  change: {
     position: 'absolute',
-    top: -12,
-    right: -12,
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 4,
+    right: 12,
+    bottom: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
   },
-  placeholder: {
-    width: '90%',
-    height: 48,
-    backgroundColor: '#E5DED8',
-    borderRadius: 16,
-    marginBottom: 16,
-  },
-  completedText: {
-    fontSize: 16,
-    color: '#222',
-    marginBottom: 16,
-  },
-  postButton: {
-    backgroundColor: '#FFADAD',
-    borderRadius: 20,
-    paddingVertical: 12,
-    paddingHorizontal: 40,
-    marginBottom: 12,
-  },
-  postButtonText: {
-    color: '#222',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  skipText: {
-    color: '#222',
-    fontSize: 16,
-    marginTop: 8,
-  },
-}); 
+  changeText: { fontSize: 14, lineHeight: 18 },
+});

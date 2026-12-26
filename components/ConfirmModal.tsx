@@ -1,5 +1,8 @@
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
+import { colors } from '@/constants/theme';
+import Button from './Button';
 import ErrorText from './ErrorText';
+import Text from './Text';
 
 export interface Confirmation {
   message: string;
@@ -25,24 +28,16 @@ export default function ConfirmModal({
     <Modal visible={confirmation !== null} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.message}>{confirmation?.message}</Text>
+          <Text>{confirmation?.message}</Text>
           <ErrorText>{error}</ErrorText>
-          <TouchableOpacity
-            style={styles.confirm}
-            onPress={onConfirm}
-            disabled={busy}
-            accessibilityRole="button"
-          >
-            <Text style={styles.confirmText}>{busy ? 'One moment...' : confirmation?.button}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.cancel}
-            onPress={onClose}
-            disabled={busy}
-            accessibilityRole="button"
-          >
-            <Text style={styles.cancelText}>Never mind</Text>
-          </TouchableOpacity>
+          <View style={styles.buttons}>
+            <Button
+              label={busy ? 'One moment...' : (confirmation?.button ?? '')}
+              onPress={onConfirm}
+              disabled={busy}
+            />
+            <Button label="Never mind" variant="quiet" onPress={onClose} disabled={busy} />
+          </View>
         </View>
       </View>
     </Modal>
@@ -54,37 +49,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    padding: 24,
+    backgroundColor: 'rgba(31, 26, 61, 0.45)',
   },
   card: {
-    width: 300,
+    width: '100%',
+    maxWidth: 360,
     padding: 24,
-    borderRadius: 16,
-    backgroundColor: '#fff',
+    borderRadius: 24,
+    backgroundColor: colors.surface,
   },
-  message: {
-    fontSize: 16,
-    color: '#222',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  confirm: {
-    backgroundColor: '#FFADAD',
-    borderRadius: 16,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  confirmText: {
-    color: '#222',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  cancel: {
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  cancelText: {
-    color: '#6B6054',
-    fontSize: 15,
-  },
+  buttons: { marginTop: 20, gap: 4 },
 });

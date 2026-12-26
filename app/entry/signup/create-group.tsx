@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Button from '@/components/Button';
 import ErrorText from '@/components/ErrorText';
-import LogoCircles from '@/components/LogoCircles';
+import Field from '@/components/Field';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { useSubmit } from '@/components/useSubmit';
 import { useSession } from '@/context/SessionContext';
 import { createGroup, createInvite } from '@/lib/api';
@@ -26,79 +29,34 @@ export default function CreateGroupScreen() {
     });
 
   return (
-    <View style={styles.container}>
-      <View style={styles.logoContainer}>
-        <LogoCircles />
+    <Screen
+      topInset={false}
+      footer={
+        <Button
+          label={busy ? 'Creating...' : 'Create group'}
+          onPress={create}
+          disabled={busy}
+        />
+      }
+    >
+      <Text variant="title">Start a group</Text>
+      <Text style={styles.intro}>You&apos;ll get a code to send to your friends.</Text>
+      <View style={styles.form}>
+        <Field
+          label="Group name"
+          placeholder={`${profile?.firstName ?? 'My'}'s group`}
+          value={groupName}
+          onChangeText={setGroupName}
+          maxLength={60}
+          onSubmitEditing={create}
+        />
+        <ErrorText>{error}</ErrorText>
       </View>
-      <Text style={styles.title}>Create Your Group</Text>
-      <Text style={styles.subtitle}>You'll get a shareable code</Text>
-      <TextInput
-        placeholder="Group name (optional)"
-        placeholderTextColor="#6B6054"
-        style={styles.input}
-        value={groupName}
-        onChangeText={setGroupName}
-      />
-      <ErrorText>{error}</ErrorText>
-      <TouchableOpacity
-        style={styles.continueButton}
-        onPress={create}
-        disabled={busy}
-        accessibilityRole="button"
-      >
-        <Text style={styles.continueButtonText}>{busy ? 'Creating...' : 'Continue'}</Text>
-      </TouchableOpacity>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FDF3EC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: '700',
-    textAlign: 'center',
-    color: '#222',
-    marginBottom: 16,
-  },
-  subtitle: {
-    fontSize: 16,
-    textAlign: 'center',
-    color: '#222',
-    marginBottom: 32,
-  },
-  input: {
-    backgroundColor: '#E5DED8',
-    borderRadius: 20,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    fontSize: 18,
-    fontWeight: '400',
-    color: '#222',
-    width: '100%',
-    marginBottom: 32,
-  },
-  continueButton: {
-    backgroundColor: '#FFB6B6',
-    borderRadius: 20,
-    paddingVertical: 14,
-    alignItems: 'center',
-    width: 220,
-    marginBottom: 32,
-  },
-  continueButtonText: {
-    color: '#222',
-    fontSize: 18,
-    fontWeight: '700',
-  },
+  intro: { marginTop: 10 },
+  form: { marginTop: 28 },
 });
