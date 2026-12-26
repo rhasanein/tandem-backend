@@ -1,134 +1,167 @@
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { FontAwesome } from '@expo/vector-icons';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import Avatar from '@/components/Avatar';
+import Button from '@/components/Button';
 import MemoryImage from '@/components/MemoryImage';
+import ProgressCircles from '@/components/ProgressCircles';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { usePhotoUrls } from '@/components/usePhotoUrls';
-import { Activity, useGroup } from '@/context/GroupContext';
-import Colors from '../../../constants/Colors';
+import { colors } from '@/constants/theme';
+import { useGroup } from '@/context/GroupContext';
+import { personColor } from '@/lib/people';
+import { timeAgo } from '@/lib/time';
 
-function describe({ type, actorName, itemTitle }: Activity) {
-  switch (type) {
-    case 'item_added':
-      return `${actorName} added "${itemTitle}"`;
-    case 'item_completed':
-      return `${actorName} completed "${itemTitle}"`;
-    case 'memory_added':
-      return itemTitle
-        ? `${actorName} shared a memory of "${itemTitle}"`
-        : `${actorName} shared a memory`;
-  }
-}
+const VERBS = { item_added: 'added', item_completed: 'finished' };
 
-export default function ExploreScreen() {
-  const { groupId, memories, activity } = useGroup();
+const MAX_AVATARS = 5;
+const MAX_ENTRIES = 3;
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const { groupId, groupName, members, items, memories, activity } = useGroup();
   const { photos, refresh } = usePhotoUrls(
     groupId,
     memories.map((m) => m.id)
   );
+  const shared = items.filter((i) => i.ownerUid === null);
+  // Photos have their own section, so they don't need an entry too.
+  const lately = activity
+    .flatMap((a) => (a.type === 'memory_added' ? [] : [{ ...a, type: a.type }]))
+    .slice(0, MAX_ENTRIES);
+  const doneCount = shared.filter((i) => i.completed).length;
+  const leftCount = shared.length - doneCount;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={styles.header}>Home</Text>
-      </View>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {activity.length > 0 && (
-          <View style={styles.card}>
-            {activity.map((entry) => (
-              <Text key={entry.id} style={styles.activity}>
-                {describe(entry)}
-              </Text>
+    <Screen
+      hero={
+        <>
+          <Pressable
+            style={styles.avatars}
+            onPress={() => router.push('/tabs/profile/members')}
+            accessibilityRole="button"
+            accessibilityLabel={`Members, ${members.length}`}
+          >
+            {members.slice(0, MAX_AVATARS).map((m) => (
+              <View key={m.id} style={styles.avatar}>
+                <Avatar name={m.firstName} color={personColor(members, m.id)} size={36} />
+              </View>
             ))}
-          </View>
-        )}
-        <Text style={styles.subheader}>See what your friends have kept!</Text>
-        {memories.length === 0 && (
-          <Text style={styles.meta}>
-            No memories yet. Complete something on your bucket list to add the first one.
+            {members.length > MAX_AVATARS && (
+              <Text variant="strong" style={styles.more}>
+                +{members.length - MAX_AVATARS}
+              </Text>
+            )}
+          </Pressable>
+          <Text variant="hero" style={styles.groupName}>
+            {groupName}
           </Text>
+          {shared.length > 0 ? (
+            <>
+              <Text variant="strong" style={styles.count}>
+                {leftCount === 0
+                  ? `All ${doneCount} done`
+                  : `${doneCount} done, ${leftCount} to go`}
+              </Text>
+              <Pressable
+                onPress={() => router.navigate('/tabs/bucket')}
+                accessibilityRole="button"
+                accessibilityLabel={`Open the bucket list, ${doneCount} of ${shared.length} done`}
+              >
+                <ProgressCircles
+                  items={shared}
+                  members={members}
+                  memories={memories}
+                  photos={photos}
+                  refresh={refresh}
+                />
+              </Pressable>
+            </>
+          ) : (
+            <Text style={styles.count}>
+              Your list is empty. Add the first thing you want to do together.
+            </Text>
+          )}
+        </>
+      }
+    >
+      {shared.length === 0 && (
+        <Button label="Add something" onPress={() => router.navigate('/tabs/bucket')} />
+      )}
+      {lately.length > 0 && (
+        <View style={styles.section}>
+          <Text variant="heading">Lately</Text>
+          {lately.map((entry) => (
+            <View key={entry.id} style={styles.entry}>
+              <Avatar
+                name={entry.actorName}
+                color={personColor(members, entry.actorUid)}
+                size={30}
+              />
+              <Text style={styles.entryText}>
+                <Text variant="strong">{entry.actorName}</Text> {VERBS[entry.type]} “
+                {entry.itemTitle}”
+              </Text>
+              <Text variant="meta">{timeAgo(entry.createdAt.toDate())}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.section}>
+        <Text variant="heading">Memories</Text>
+        {memories.length === 0 && (
+          <Text style={styles.empty}>Finish something on your list to add the first photo.</Text>
         )}
         {memories.map((memory) => (
-          <View key={memory.id} style={styles.card}>
+          <View key={memory.id} style={styles.memory}>
             <MemoryImage
               photo={photos[memory.id]}
+              label={memory.itemTitle ?? 'A memory'}
               onExpired={() => refresh(memory.id)}
               style={styles.image}
             />
-            <View style={styles.captionRow}>
-              <FontAwesome name="user-circle-o" size={22} color="#6B6054" style={{ marginRight: 8 }} />
-              <View>
-                {memory.itemTitle && (
-                  <Text style={styles.caption}>
-                    <Text style={{ fontWeight: 'bold' }}>{memory.itemTitle}</Text>
-                  </Text>
-                )}
-                <Text style={styles.meta}>
-                  From {memory.createdByName}, {memory.createdAt.toDate().toLocaleDateString()}
+            <View style={styles.caption}>
+              <Avatar
+                name={memory.createdByName}
+                color={personColor(members, memory.createdBy)}
+                size={36}
+              />
+              <View style={styles.captionText}>
+                {memory.itemTitle && <Text variant="strong">{memory.itemTitle}</Text>}
+                <Text variant="meta">
+                  {memory.createdByName},{' '}
+                  {memory.createdAt
+                    .toDate()
+                    .toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}
                 </Text>
               </View>
             </View>
           </View>
         ))}
-      </ScrollView>
-    </View>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
-    paddingHorizontal: 16,
-    paddingTop: 40,
-  },
-  headerRow: {
+  avatars: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingLeft: 7,
   },
-  header: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#222',
-  },
-  subheader: {
-    color: '#FFADAD',
-    fontWeight: '700',
-    fontSize: 16,
-    marginBottom: 16,
-  },
-  card: {
-    backgroundColor: '#FFF6F2',
-    borderRadius: 20,
-    padding: 12,
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  image: {
-    width: '100%',
-    height: 160,
-    borderRadius: 16,
-    marginBottom: 12,
-  },
-  captionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  caption: {
-    fontSize: 16,
-    color: '#222',
-    marginBottom: 2,
-  },
-  meta: {
-    fontSize: 13,
-    color: '#6B6054',
-  },
-  activity: {
-    fontSize: 14,
-    color: '#6B6054',
-    paddingVertical: 3,
-  },
+  avatar: { marginLeft: -10, borderRadius: 21, borderWidth: 3, borderColor: colors.ink },
+  more: { marginLeft: 6, fontSize: 14, color: colors.surface },
+  groupName: { marginTop: 14, color: colors.surface },
+  count: { marginTop: 8, marginBottom: 22, color: colors.onInk },
+  section: { marginTop: 8, marginBottom: 28, gap: 12 },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  entryText: { flex: 1, lineHeight: 21 },
+  empty: { color: colors.muted },
+  memory: { overflow: 'hidden', borderRadius: 24, backgroundColor: colors.surface },
+  image: { width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.line },
+  caption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+  captionText: { flex: 1 },
 });

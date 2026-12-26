@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Button from '@/components/Button';
 import ErrorText from '@/components/ErrorText';
-import LogoCircles from '@/components/LogoCircles';
+import Field from '@/components/Field';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { useSubmit } from '@/components/useSubmit';
+import { fonts } from '@/constants/theme';
 import { useSession } from '@/context/SessionContext';
 import { requestToJoin } from '@/lib/api';
 
@@ -31,91 +35,45 @@ export default function JoinFriendGroupScreen() {
   const asking = busy || askedGroupId !== null;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.logoContainer}>
-        <LogoCircles />
-      </View>
-      <Text style={styles.title}>Join your{"\n"}friend group</Text>
-      <Text style={styles.subtitle}>
-        Enter the invite code a friend{"\n"}shared with you. They'll let you in.
+    <Screen
+      topInset={false}
+      footer={
+        <>
+          <Button
+            label={asking ? 'Asking...' : 'Ask to join'}
+            onPress={ask}
+            disabled={asking || !inviteCode.trim()}
+          />
+          <Button
+            label="Start a new group"
+            variant="quiet"
+            onPress={() => router.push('/entry/signup/create-group')}
+          />
+        </>
+      }
+    >
+      <Text variant="title">Join your friends</Text>
+      <Text style={styles.intro}>
+        Enter the code a friend sent you. Someone in the group will let you in.
       </Text>
-      <TextInput
-        placeholder="Enter invite code"
-        placeholderTextColor="#222"
-        style={styles.input}
-        value={inviteCode}
-        onChangeText={setInviteCode}
-        autoCapitalize="characters"
-        autoCorrect={false}
-      />
-      <ErrorText>{error}</ErrorText>
-      <TouchableOpacity
-        style={styles.joinButton}
-        onPress={ask}
-        disabled={asking || !inviteCode.trim()}
-        accessibilityRole="button"
-      >
-        <Text style={styles.joinButtonText}>{asking ? 'Asking...' : 'Ask to Join'}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity onPress={() => router.push('/entry/signup/create-group')}>
-        <Text style={styles.noCodeText}>I don't have a code.</Text>
-      </TouchableOpacity>
-    </View>
+      <View style={styles.form}>
+        <Field
+          label="Invite code"
+          style={inviteCode ? styles.code : undefined}
+          value={inviteCode}
+          onChangeText={setInviteCode}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          onSubmitEditing={ask}
+        />
+        <ErrorText>{error}</ErrorText>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FDF3EC',
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: '700',
-    textAlign: 'center',
-    color: '#222',
-    marginBottom: 12,
-  },
-  subtitle: {
-    fontSize: 16,
-    textAlign: 'center',
-    color: '#222',
-    marginBottom: 32,
-  },
-  input: {
-    backgroundColor: '#E5DED8',
-    borderRadius: 20,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    fontSize: 18,
-    fontWeight: '400',
-    color: '#222',
-    width: '100%',
-    marginBottom: 32,
-  },
-  joinButton: {
-    backgroundColor: '#FFB6B6',
-    borderRadius: 20,
-    paddingVertical: 14,
-    alignItems: 'center',
-    width: 220,
-    marginBottom: 32,
-  },
-  joinButtonText: {
-    color: '#222',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  noCodeText: {
-    color: '#222',
-    fontSize: 16,
-    textAlign: 'center',
-  },
+  intro: { marginTop: 10 },
+  form: { marginTop: 28 },
+  code: { fontFamily: fonts.title, fontSize: 22, letterSpacing: 3 },
 });

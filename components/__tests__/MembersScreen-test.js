@@ -12,6 +12,7 @@ const mockRequests = [{ id: 'nora', firstName: 'Nora' }];
 const mockUids = { owner: 'olivia', admin: 'adam', member: 'mia' };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('@/context/SessionContext', () => ({
   useSession: () => ({ user: { uid: mockUids[mockRole] }, membership: { role: mockRole } }),
 }));
@@ -56,7 +57,7 @@ const text = () => JSON.stringify(screen.toJSON());
 describe('MembersScreen', () => {
   it('gives admins only the buttons that would work', async () => {
     await open('admin');
-    expect([...new Set(labels())]).toEqual(['Let in: Nora', 'Decline: Nora', 'Remove: Mia']);
+    expect([...new Set(labels())]).toEqual(['Decline: Nora', 'Let in: Nora', 'Remove: Mia']);
     expect(text()).toContain('Invite codes');
     expect(text()).toContain('Leave group');
   });

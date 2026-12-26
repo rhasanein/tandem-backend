@@ -1,107 +1,111 @@
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { FontAwesome } from '@expo/vector-icons';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
+import Avatar from '@/components/Avatar';
+import Button from '@/components/Button';
 import ErrorText from '@/components/ErrorText';
+import Screen from '@/components/Screen';
+import Text from '@/components/Text';
 import { useSubmit } from '@/components/useSubmit';
+import { circleColors, colors } from '@/constants/theme';
+import { useGroup } from '@/context/GroupContext';
 import { useSession } from '@/context/SessionContext';
 import { auth } from '@/lib/firebase';
-import Colors from '../../../constants/Colors';
+import { personColor } from '@/lib/people';
+
+const ROLE = {
+  owner: "you're the owner",
+  admin: "you're an admin",
+  member: "you're a member",
+};
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, profile, membership } = useSession();
+  const { groupName, members, requests } = useGroup();
   const { error, submit } = useSubmit();
+  const name = profile?.firstName ?? '';
 
   return (
-    <View style={styles.container}>
-      <View style={styles.avatarContainer}>
-        <View style={styles.avatarCircle}>
-          <FontAwesome name="user" size={64} color="#FFADAD" />
-        </View>
+    <Screen
+      heroColor={personColor(members, user?.uid)}
+      hero={
+        <>
+          <Avatar name={name} color={colors.surface} size={110} />
+          <Text variant="hero" style={styles.name}>
+            {name}
+          </Text>
+          <Text>{user?.email}</Text>
+        </>
+      }
+    >
+      <View style={styles.links}>
+        <LinkRow
+          title={groupName || 'Your group'}
+          note={`${members.length} ${members.length === 1 ? 'person' : 'people'}, ${ROLE[membership?.role ?? 'member']}`}
+          badge={requests.length}
+          onPress={() => router.push('/tabs/profile/members')}
+        />
+        <LinkRow title="Terms" onPress={() => router.push('/tabs/profile/terms')} />
       </View>
-      <View style={styles.infoRow}>
-        <Text style={styles.label}>First Name</Text>
-        <Text style={styles.input}>{profile?.firstName}</Text>
-      </View>
-      <View style={styles.infoRow}>
-        <Text style={styles.label}>Email</Text>
-        <Text style={styles.input}>{user?.email}</Text>
-      </View>
-      <View style={styles.infoRow}>
-        <Text style={styles.label}>Group Role</Text>
-        <Text style={styles.input}>{membership?.role}</Text>
-      </View>
+
       <ErrorText>{error}</ErrorText>
-      <TouchableOpacity
-        style={styles.termsButton}
-        onPress={() => router.push('/tabs/profile/members')}
-        accessibilityRole="button"
-      >
-        <Text style={styles.termsButtonText}>Group Members + Invites</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.termsButton} onPress={() => router.push('/tabs/profile/terms')}>
-        <Text style={styles.termsButtonText}>View Terms and Conditions</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.termsButton} onPress={() => submit(() => signOut(auth))}>
-        <Text style={styles.termsButtonText}>Sign Out</Text>
-      </TouchableOpacity>
-    </View>
+      <Button label="Sign out" variant="quiet" onPress={() => submit(() => signOut(auth))} />
+    </Screen>
+  );
+}
+
+interface LinkRowProps {
+  title: string;
+  note?: string;
+  badge?: number;
+  onPress: () => void;
+}
+
+function LinkRow({ title, note, badge = 0, onPress }: LinkRowProps) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+    >
+      <View style={styles.linkText}>
+        <Text variant="strong">{title}</Text>
+        {note && <Text variant="meta">{note}</Text>}
+      </View>
+      {badge > 0 && (
+        <View style={styles.badge}>
+          <Text variant="strong" style={styles.badgeText}>
+            {badge} waiting
+          </Text>
+        </View>
+      )}
+      <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
-    padding: 24,
-  },
-  avatarContainer: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  avatarCircle: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: '#FFEFE8',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  infoRow: {
+  name: { marginTop: 20, marginBottom: 4 },
+  links: { marginBottom: 16, gap: 8 },
+  link: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 18,
-    justifyContent: 'space-between',
-  },
-  label: {
-    fontSize: 16,
-    color: '#222',
-    width: 120,
-  },
-  input: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: '#222',
-    flex: 1,
-    marginLeft: 8,
-  },
-  termsButton: {
-    backgroundColor: '#FFEFE8',
-    borderRadius: 16,
+    gap: 10,
+    minHeight: 64,
+    paddingHorizontal: 18,
     paddingVertical: 12,
-    paddingHorizontal: 24,
-    alignSelf: 'center',
-    marginTop: 24,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
   },
-  termsButtonText: {
-    color: '#6B6054',
-    fontSize: 15,
-    fontWeight: '600',
-    textAlign: 'center',
+  pressed: { opacity: 0.7 },
+  linkText: { flex: 1 },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: circleColors[0],
   },
+  badgeText: { fontSize: 13, lineHeight: 17 },
 });

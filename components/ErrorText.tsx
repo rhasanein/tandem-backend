@@ -1,4 +1,6 @@
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { colors } from '@/constants/theme';
+import Text from './Text';
 
 export default function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
@@ -10,10 +12,5 @@ export default function ErrorText({ children }: { children: string | null }) {
 }
 
 const styles = StyleSheet.create({
-  error: {
-    color: '#C0392B',
-    fontSize: 14,
-    textAlign: 'center',
-    marginVertical: 10,
-  },
+  error: { color: colors.danger, fontSize: 15, lineHeight: 21, marginVertical: 8 },
 });

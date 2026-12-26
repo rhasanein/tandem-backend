@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import LogoCircles from '@/components/LogoCircles';
+import Text from '@/components/Text';
+import { colors } from '@/constants/theme';
 import { homeRoute, useSession } from '@/context/SessionContext';
 
 export default function SplashScreen() {
   const router = useRouter();
-
   const session = useSession();
+  const { width } = useWindowDimensions();
   const [shown, setShown] = useState(false);
 
   useEffect(() => {
@@ -21,14 +25,10 @@ export default function SplashScreen() {
 
   return (
     <View style={styles.container}>
-      <Image
-        source={require('../../../assets/images/splash-icon.png')}
-        style={styles.circles}
-        resizeMode="contain"
-      />
-      <Text style={styles.title}>Tandem</Text>
-      <Text style={styles.tagline}>
-        Your way of making the most of college with friends.
+      <StatusBar style="light" />
+      <LogoCircles size={Math.min((width - 40) / 3.44, 130)} animated />
+      <Text variant="hero" style={styles.title}>
+        Tandem
       </Text>
     </View>
   );
@@ -37,27 +37,10 @@ export default function SplashScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FDF3EC',
-    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    justifyContent: 'center',
+    gap: 28,
+    backgroundColor: colors.ink,
   },
-  circles: {
-    width: 160,
-    height: 90,
-    marginBottom: 32,
-  },
-  title: {
-    fontSize: 36,
-    fontWeight: '700',
-    fontFamily: 'Inter',
-    marginBottom: 16,
-    color: '#000',
-  },
-  tagline: {
-    fontSize: 16,
-    fontWeight: '600',
-    textAlign: 'center',
-    color: '#000',
-  },
+  title: { fontSize: 54, lineHeight: 62, color: colors.surface },
 });
