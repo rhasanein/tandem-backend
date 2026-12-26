@@ -115,3 +115,23 @@ export async function newUserWithProfile(
   await user.call("createProfile", {firstName});
   return user;
 }
+
+/**
+ * Gets someone into a group the way the app does: they ask with a code, then
+ * the owner or an admin lets them in.
+ * @param {TestUser} user Who's joining.
+ * @param {string} code The invite code.
+ * @param {TestUser} approver The owner or an admin.
+ */
+export async function join(
+  user: TestUser,
+  code: string,
+  approver: TestUser
+): Promise<void> {
+  const {groupId} = await user.call<{groupId: string}>("requestToJoin", {code});
+  await approver.call("answerJoinRequest", {
+    groupId,
+    uid: user.uid,
+    accept: true,
+  });
+}

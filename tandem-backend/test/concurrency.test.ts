@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import {adminDb, newUserWithProfile, TestUser} from "./helpers";
+import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
 
 /**
  * Concurrency tests: many real clients hit the same documents at the same
@@ -29,7 +29,8 @@ beforeAll(async () => {
 
   // [function, most simultaneous calls in any test, input]
   const warmups: [string, number, object][] = [
-    ["joinGroup", 10, {code: "WARMUP"}],
+    ["requestToJoin", 10, {code: "WARMUP"}],
+    ["answerJoinRequest", 8, {groupId, uid: "nobody", accept: true}],
     ["removeMember", 7, {groupId, uid: "nobody"}],
     ["transferOwnership", 5, {groupId, uid: "nobody"}],
     ["leaveGroup", 4, {groupId}],
@@ -116,8 +117,11 @@ async function expectMemberCountConsistent(groupId: string) {
   expect(group.get("memberCount")).toBe(members.size);
 }
 
-describe("joining under contention", {timeout: 60_000}, () => {
-  it("a single-use invite admits exactly one of 8 simultaneous joiners",
+const requestCount = async (groupId: string) =>
+  (await adminDb.collection(`groups/${groupId}/joinRequests`).get()).size;
+
+describe("asking to join under contention", {timeout: 60_000}, () => {
+  it("a single-use invite takes exactly one of 8 simultaneous requests",
     async () => {
       const {owner, groupId} = await newGroup();
       const {code} = await owner.call<{code: string}>("createInvite", {
@@ -127,7 +131,7 @@ describe("joining under contention", {timeout: 60_000}, () => {
       const racers = await makeUsers(8);
 
       const results = await Promise.allSettled(
-        racers.map((u) => u.call("joinGroup", {code}))
+        racers.map((u) => u.call("requestToJoin", {code}))
       );
 
       expect(fulfilled(results)).toHaveLength(1);
@@ -136,10 +140,10 @@ describe("joining under contention", {timeout: 60_000}, () => {
       );
       const invite = await adminDb.doc(`invites/${code}`).get();
       expect(invite.get("uses")).toBe(1);
-      await expectMemberCountConsistent(groupId);
+      expect(await requestCount(groupId)).toBe(1);
     });
 
-  it("a 3-use invite admits exactly 3 of 10 simultaneous joiners",
+  it("a 3-use invite takes exactly 3 of 10 simultaneous requests",
     async () => {
       const {owner, groupId} = await newGroup();
       const {code} = await owner.call<{code: string}>("createInvite", {
@@ -149,65 +153,25 @@ describe("joining under contention", {timeout: 60_000}, () => {
       const racers = await makeUsers(10);
 
       const results = await Promise.allSettled(
-        racers.map((u) => u.call("joinGroup", {code}))
+        racers.map((u) => u.call("requestToJoin", {code}))
       );
 
       expect(fulfilled(results)).toHaveLength(3);
       expect((await adminDb.doc(`invites/${code}`).get()).get("uses")).toBe(3);
-      await expectMemberCountConsistent(groupId);
+      expect(await requestCount(groupId)).toBe(3);
     });
 
-  it("the last seat in a full group goes to exactly one joiner", async () => {
-    const {owner, groupId} = await newGroup();
-    const {code} = await owner.call<{code: string}>("createInvite", {groupId});
-    // Pretend 48 other people already joined: 49 of 50 seats taken.
-    await adminDb.doc(`groups/${groupId}`).update({memberCount: 49});
-    const racers = await makeUsers(5);
-
-    const results = await Promise.allSettled(
-      racers.map((u) => u.call("joinGroup", {code}))
-    );
-
-    expect(fulfilled(results)).toHaveLength(1);
-    const group = await adminDb.doc(`groups/${groupId}`).get();
-    expect(group.get("memberCount")).toBe(50);
-  });
-
-  it("one user double-tapping join is counted once", async () => {
+  it("one user double-tapping sends one request", async () => {
     const {owner, groupId} = await newGroup();
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
     const [user] = await makeUsers(1);
 
-    const results = await Promise.all(
-      Array.from({length: 5}, () =>
-        user.call<{alreadyMember: boolean}>("joinGroup", {code})
-      )
+    await Promise.all(
+      Array.from({length: 5}, () => user.call("requestToJoin", {code}))
     );
 
-    expect(results.filter((r) => !r.alreadyMember)).toHaveLength(1);
     expect((await adminDb.doc(`invites/${code}`).get()).get("uses")).toBe(1);
-    await expectMemberCountConsistent(groupId);
-  });
-
-  it("joins and removals interleaved keep memberCount exact", async () => {
-    const {owner, groupId} = await newGroup();
-    const {code} = await owner.call<{code: string}>("createInvite", {groupId});
-    const first = await makeUsers(6);
-    await Promise.all(first.map((u) => u.call("joinGroup", {code})));
-    const second = await makeUsers(6);
-
-    await Promise.allSettled([
-      ...second.map((u) => u.call("joinGroup", {code})),
-      ...first.map((u) =>
-        owner.call("removeMember", {groupId, uid: u.uid})
-      ),
-      // Removing the same person twice at once must only count once.
-      owner.call("removeMember", {groupId, uid: first[0].uid}),
-    ]);
-
-    await expectMemberCountConsistent(groupId);
-    const group = await adminDb.doc(`groups/${groupId}`).get();
-    expect(group.get("memberCount")).toBe(1 + second.length);
+    expect(await requestCount(groupId)).toBe(1);
   });
 });
 
@@ -220,7 +184,7 @@ async function groupWithMembers(n: number) {
   const {owner, groupId} = await newGroup();
   const {code} = await owner.call<{code: string}>("createInvite", {groupId});
   const members = await makeUsers(n);
-  await Promise.all(members.map((u) => u.call("joinGroup", {code})));
+  await Promise.all(members.map((u) => join(u, code, owner)));
   return {owner, groupId, code, members};
 }
 
@@ -229,6 +193,110 @@ const ownersOf = async (groupId: string) =>
     .collection(`groups/${groupId}/members`)
     .where("role", "==", "owner")
     .get()).docs.map((d) => d.id);
+
+/**
+ * Creates a group with an owner and an admin, and people waiting to join.
+ * @param {number} n How many people are waiting.
+ * @return {Promise<object>} The owner, admin, group and people waiting.
+ */
+async function groupWithRequests(n: number) {
+  const {owner, groupId, code, members: [admin]} = await groupWithMembers(1);
+  await owner.call("setMemberRole", {groupId, uid: admin.uid, role: "admin"});
+  const waiting = await makeUsers(n);
+  await Promise.all(waiting.map((u) => u.call("requestToJoin", {code})));
+  return {owner, admin, groupId, waiting};
+}
+
+type Answer = {status: string; alreadyAnswered: boolean};
+const answer = (
+  user: TestUser,
+  groupId: string,
+  uid: string,
+  accept: boolean
+) => user.call<Answer>("answerJoinRequest", {groupId, uid, accept});
+
+describe("answering requests under contention", {timeout: 60_000}, () => {
+  it("two admins accepting at once add the person once", async () => {
+    await Promise.all(Array.from({length: 4}, async () => {
+      const {owner, admin, groupId, waiting: [mia]} =
+        await groupWithRequests(1);
+
+      const results = await Promise.all(
+        [owner, admin].map((u) => answer(u, groupId, mia.uid, true))
+      );
+
+      expect(results.filter((r) => !r.alreadyAnswered)).toHaveLength(1);
+      await expectMemberCountConsistent(groupId);
+      const group = await adminDb.doc(`groups/${groupId}`).get();
+      expect(group.get("memberCount")).toBe(3);
+    }));
+  });
+
+  it("when one accepts and one declines, only the first answer counts",
+    async () => {
+      // Either order is fine, so run several groups to see both.
+      await Promise.all(Array.from({length: 4}, async () => {
+        const {owner, admin, groupId, waiting: [mia]} =
+          await groupWithRequests(1);
+
+        const results = await Promise.allSettled([
+          answer(owner, groupId, mia.uid, true),
+          answer(admin, groupId, mia.uid, false),
+        ]);
+
+        expect(fulfilled(results)).toHaveLength(1);
+        expect(rejectionCodes(results)).toEqual([
+          "functions/failed-precondition",
+        ]);
+        const accepted = results[0].status === "fulfilled";
+        const [member, request] = await Promise.all([
+          adminDb.doc(`groups/${groupId}/members/${mia.uid}`).get(),
+          adminDb.doc(`groups/${groupId}/joinRequests/${mia.uid}`).get(),
+        ]);
+        expect(member.exists).toBe(accepted);
+        expect(request.get("status")).toBe(accepted ? "accepted" : "declined");
+        expect(request.get("answeredBy"))
+          .toBe(accepted ? owner.uid : admin.uid);
+        await expectMemberCountConsistent(groupId);
+      }));
+    });
+
+  it("the last seat in a full group goes to exactly one person", async () => {
+    const {owner, groupId, waiting} = await groupWithRequests(5);
+    // Pretend other people already joined: 49 of 50 seats taken.
+    await adminDb.doc(`groups/${groupId}`).update({memberCount: 49});
+
+    const results = await Promise.allSettled(
+      waiting.map((u) => answer(owner, groupId, u.uid, true))
+    );
+
+    expect(fulfilled(results)).toHaveLength(1);
+    expect(new Set(rejectionCodes(results))).toEqual(
+      new Set(["functions/resource-exhausted"])
+    );
+    const group = await adminDb.doc(`groups/${groupId}`).get();
+    expect(group.get("memberCount")).toBe(50);
+  });
+
+  it("joins and removals interleaved keep memberCount exact", async () => {
+    const {owner, admin, groupId, waiting} = await groupWithRequests(8);
+    const [first, second] = [waiting.slice(0, 4), waiting.slice(4)];
+    await Promise.all(
+      first.map((u) => answer(owner, groupId, u.uid, true))
+    );
+
+    await Promise.allSettled([
+      ...second.map((u) => answer(admin, groupId, u.uid, true)),
+      ...first.map((u) => owner.call("removeMember", {groupId, uid: u.uid})),
+      // Removing the same person twice at once must only count once.
+      owner.call("removeMember", {groupId, uid: first[0].uid}),
+    ]);
+
+    await expectMemberCountConsistent(groupId);
+    const group = await adminDb.doc(`groups/${groupId}`).get();
+    expect(group.get("memberCount")).toBe(2 + second.length);
+  });
+});
 
 describe("roles under contention", {timeout: 60_000}, () => {
   it("5 simultaneous ownership transfers leave exactly one owner",
@@ -284,10 +352,10 @@ describe("roles under contention", {timeout: 60_000}, () => {
       });
     const spam = async () => {
       while (!removed) {
-        await target.call("joinGroup", {code}).catch(() => undefined);
+        await target.call("requestToJoin", {code}).catch(() => undefined);
       }
       // One more try, now that the removal has definitely committed.
-      return target.call("joinGroup", {code});
+      return target.call("requestToJoin", {code});
     };
     const attempts = await Promise.allSettled([spam(), spam(), spam()]);
     await removal;
@@ -311,7 +379,7 @@ describe("bucket list under contention", {timeout: 60_000}, () => {
         groupId,
       });
       const friends = await makeUsers(5);
-      await Promise.all(friends.map((u) => u.call("joinGroup", {code})));
+      await Promise.all(friends.map((u) => join(u, code, owner)));
       const {itemId} = await owner.call<{itemId: string}>("addBucketItem", {
         groupId,
         title: "Fountain hop",

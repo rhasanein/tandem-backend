@@ -1,11 +1,13 @@
 import { Redirect, Tabs } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
 import Loading from '@/components/Loading';
+import { useGroup } from '@/context/GroupContext';
 import { homeRoute, useSession } from '@/context/SessionContext';
 import Colors from '../../constants/Colors';
 
 export default function TabsLayout() {
   const session = useSession();
+  const { requests } = useGroup();
   // This also runs if they sign out or get removed while the app is open.
   if (!session.ready) return <Loading />;
   if (!session.user || !session.profile || !session.membership) {
@@ -46,7 +48,11 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
       <Tabs.Screen name="bucket" options={{ title: 'Bucket' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen
+        name="profile"
+        // Shows owners and admins that someone is waiting to be let in.
+        options={{ title: 'Profile', tabBarBadge: requests.length || undefined }}
+      />
     </Tabs>
   );
 }

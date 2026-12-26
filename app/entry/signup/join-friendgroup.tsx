@@ -1,22 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import ErrorText from '@/components/ErrorText';
 import LogoCircles from '@/components/LogoCircles';
 import { useSubmit } from '@/components/useSubmit';
-import { joinGroup } from '@/lib/api';
+import { useSession } from '@/context/SessionContext';
+import { requestToJoin } from '@/lib/api';
 
 export default function JoinFriendGroupScreen() {
   const router = useRouter();
   const [inviteCode, setInviteCode] = useState('');
   const { busy, error, submit } = useSubmit();
+  const { joinRequest } = useSession();
+  const [askedGroupId, setAskedGroupId] = useState<string | null>(null);
 
-  const join = () =>
+  // Wait for the new request to load before moving on. If this group declined
+  // them before, the next screen would show the old answer for a moment.
+  const asked =
+    joinRequest?.groupId === askedGroupId && joinRequest?.status !== 'declined';
+  useEffect(() => {
+    if (askedGroupId && asked) router.replace('/entry/signup/waiting');
+  }, [askedGroupId, asked, router]);
+
+  const ask = () =>
     submit(async () => {
-      const code = inviteCode.trim().toUpperCase();
-      await joinGroup({ code });
-      router.replace({ pathname: '/entry/signup/group-created', params: { code } });
+      const { groupId, status } = await requestToJoin({ code: inviteCode.trim().toUpperCase() });
+      if (status === 'accepted') router.replace('/tabs/explore');
+      else setAskedGroupId(groupId);
     });
+  const asking = busy || askedGroupId !== null;
 
   return (
     <View style={styles.container}>
@@ -25,7 +37,7 @@ export default function JoinFriendGroupScreen() {
       </View>
       <Text style={styles.title}>Join your{"\n"}friend group</Text>
       <Text style={styles.subtitle}>
-        Enter the invite code a friend{"\n"}shared with you.
+        Enter the invite code a friend{"\n"}shared with you. They'll let you in.
       </Text>
       <TextInput
         placeholder="Enter invite code"
@@ -39,11 +51,11 @@ export default function JoinFriendGroupScreen() {
       <ErrorText>{error}</ErrorText>
       <TouchableOpacity
         style={styles.joinButton}
-        onPress={join}
-        disabled={busy || !inviteCode.trim()}
+        onPress={ask}
+        disabled={asking || !inviteCode.trim()}
         accessibilityRole="button"
       >
-        <Text style={styles.joinButtonText}>{busy ? 'Joining...' : 'Join Group'}</Text>
+        <Text style={styles.joinButtonText}>{asking ? 'Asking...' : 'Ask to Join'}</Text>
       </TouchableOpacity>
       <TouchableOpacity onPress={() => router.push('/entry/signup/create-group')}>
         <Text style={styles.noCodeText}>I don't have a code.</Text>

@@ -6,6 +6,7 @@ import {can, outranks, Permission, Role} from "../src/membership";
 const EXPECTED: [Permission, Record<Role, boolean>][] = [
   ["content:write", {owner: true, admin: true, member: true}],
   ["invite:create", {owner: true, admin: true, member: false}],
+  ["request:answer", {owner: true, admin: true, member: false}],
   ["member:remove", {owner: true, admin: true, member: false}],
   ["role:assign", {owner: true, admin: false, member: false}],
   ["ownership:transfer", {owner: true, admin: false, member: false}],

@@ -4,6 +4,7 @@ import {
   RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   collectionGroup,
   deleteDoc,
   doc,
@@ -36,6 +37,16 @@ beforeAll(async () => {
       uid: "bob",
       role: "member",
     });
+    await setDoc(doc(db, `groups/${G}/members/adam`), {
+      uid: "adam",
+      role: "admin",
+    });
+    for (const uid of ["eve", "finn"]) {
+      await setDoc(doc(db, `groups/${G}/joinRequests/${uid}`), {
+        uid,
+        status: "pending",
+      });
+    }
     await setDoc(doc(db, "invites/CODE2345"), {groupId: G});
     await setDoc(doc(db, `groups/${G}/items/i1`), {title: "Hike"});
     await setDoc(doc(db, `groups/${G}/activity/a1`), {type: "item_added"});
@@ -86,6 +97,38 @@ describe("groups", () => {
   it("collection-group query for someone else's groups fails", () =>
     assertFails(getDocs(query(collectionGroup(as("eve"), "members"),
       where("uid", "==", "bob")))));
+});
+
+describe("join requests", () => {
+  const pending = (uid: string) =>
+    getDocs(query(collection(as(uid), `groups/${G}/joinRequests`),
+      where("status", "==", "pending")));
+
+  it("the owner and admins can list them", async () => {
+    await assertSucceeds(pending("alice"));
+    await assertSucceeds(pending("adam"));
+  });
+  it("members and people waiting can't list them", async () => {
+    await assertFails(pending("bob"));
+    await assertFails(pending("eve"));
+  });
+  it("people can follow their own request, but not someone else's",
+    async () => {
+      const requestsOf = (uid: string) =>
+        getDocs(query(collectionGroup(as("eve"), "joinRequests"),
+          where("uid", "==", uid)));
+      await assertSucceeds(requestsOf("eve"));
+      await assertFails(requestsOf("finn"));
+    });
+  it("nobody can accept a request directly, not even the owner",
+    async () => {
+      for (const uid of ["eve", "alice"]) {
+        await assertFails(setDoc(
+          doc(as(uid), `groups/${G}/joinRequests/eve`),
+          {uid: "eve", status: "accepted"}
+        ));
+      }
+    });
 });
 
 describe("invites", () => {

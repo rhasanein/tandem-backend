@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collectionGroup, doc, onSnapshot, query, Timestamp, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import type { RequestStatus } from '@/lib/api';
 import type { Role } from '@/lib/roles';
 
 export interface Profile {
@@ -15,6 +16,13 @@ export interface Membership {
   joinedAt: Timestamp;
 }
 
+export interface JoinRequest {
+  groupId: string;
+  groupName: string;
+  status: RequestStatus;
+  createdAt: Timestamp;
+}
+
 interface Session {
   /** False until we know who is signed in and which group they're in. */
   ready: boolean;
@@ -22,6 +30,8 @@ interface Session {
   profile: Profile | null;
   /** The app shows one group at a time: the one they joined last. */
   membership: Membership | null;
+  /** The last group they asked to join, even if it's been answered. */
+  joinRequest: JoinRequest | null;
   /** Looks up their group again, for when they've lost access to it. */
   recheckMembership: () => void;
 }
@@ -33,6 +43,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // `undefined` means still loading, `null` means there isn't one.
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [membership, setMembership] = useState<Membership | null | undefined>(undefined);
+  const [joinRequest, setJoinRequest] = useState<JoinRequest | null | undefined>(undefined);
   const [checks, setChecks] = useState(0);
 
   useEffect(
@@ -42,6 +53,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setUser(next);
         setProfile(undefined);
         setMembership(undefined);
+        setJoinRequest(undefined);
       }),
     []
   );
@@ -73,13 +85,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     );
   }, [uid, checks]);
 
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      query(collectionGroup(db, 'joinRequests'), where('uid', '==', uid)),
+      (snap) => {
+        const all = snap.docs.map((d) => ({
+          ...(d.data() as Omit<JoinRequest, 'groupId'>),
+          groupId: d.ref.parent.parent!.id,
+        }));
+        all.sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+        setJoinRequest(all[0] ?? null);
+      },
+      (err) => {
+        console.warn('join request listener stopped', err.code);
+        // The app works without this, so don't leave them on a loading screen.
+        setJoinRequest(null);
+      }
+    );
+  }, [uid]);
+
   const recheckMembership = useCallback(() => {
     setMembership(undefined);
     setChecks((n) => n + 1);
   }, []);
 
   const ready =
-    user === null || (user !== undefined && profile !== undefined && membership !== undefined);
+    user === null ||
+    (user !== undefined &&
+      profile !== undefined &&
+      membership !== undefined &&
+      joinRequest !== undefined);
 
   return (
     <SessionContext.Provider
@@ -88,6 +124,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         user: user ?? null,
         profile: profile ?? null,
         membership: membership ?? null,
+        joinRequest: joinRequest ?? null,
         recheckMembership,
       }}
     >
@@ -105,9 +142,19 @@ export function useSession() {
 }
 
 /** Where someone belongs, based on how far through sign-up they got. */
-export function homeRoute({ user, profile, membership }: Pick<Session, 'user' | 'profile' | 'membership'>) {
+export function homeRoute({
+  user,
+  profile,
+  membership,
+  joinRequest,
+}: Pick<Session, 'user' | 'profile' | 'membership' | 'joinRequest'>) {
   if (!user) return '/entry/login' as const;
   if (!profile) return '/entry/signup' as const;
-  if (!membership) return '/entry/signup/join-friendgroup' as const;
+  if (!membership) {
+    // An accepted request with no membership means they left or were removed.
+    return joinRequest && joinRequest.status !== 'accepted'
+      ? ('/entry/signup/waiting' as const)
+      : ('/entry/signup/join-friendgroup' as const);
+  }
   return '/tabs/explore' as const;
 }

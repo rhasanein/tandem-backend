@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import {adminDb, newUserWithProfile, TestUser} from "./helpers";
+import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
 
 describe("bucket list", () => {
   let owner: TestUser;
@@ -17,7 +17,7 @@ describe("bucket list", () => {
       name: "Seniors",
     }));
     const {code} = await owner.call<{code: string}>("createInvite", {groupId});
-    await friend.call("joinGroup", {code});
+    await join(friend, code, owner);
   });
   afterAll(() =>
     Promise.all([owner.close(), friend.close(), outsider.close()])

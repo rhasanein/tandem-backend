@@ -19,9 +19,17 @@ export const createInvite = callable<{ groupId: string }, { code: string; expire
   'createInvite'
 );
 
-export const joinGroup = callable<{ code: string }, { groupId: string; alreadyMember: boolean }>(
-  'joinGroup'
-);
+export type RequestStatus = 'pending' | 'accepted' | 'declined';
+
+export const requestToJoin = callable<
+  { code: string },
+  { groupId: string; status: Exclude<RequestStatus, 'declined'> }
+>('requestToJoin');
+
+export const answerJoinRequest = callable<
+  { groupId: string; uid: string; accept: boolean },
+  { uid: string; status: RequestStatus; alreadyAnswered: boolean }
+>('answerJoinRequest');
 
 export interface Invite {
   code: string;

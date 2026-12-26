@@ -17,6 +17,13 @@ service cloud.firestore {
       );
     }
 
+    // Reading a missing member doc is an error, which counts as "no".
+    function canAnswerRequests(groupId) {
+      return signedIn() && get(
+        /databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)
+      ).data.role in ["owner", "admin"];
+    }
+
     // A user can read their own profile. Writes go through createProfile.
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
@@ -30,6 +37,12 @@ service cloud.firestore {
 
       match /members/{memberId} {
         allow read: if isMember(groupId);
+        allow write: if false;
+      }
+
+      // Who's asking to join. Only the people who can answer see the list.
+      match /joinRequests/{requestId} {
+        allow read: if canAnswerRequests(groupId);
         allow write: if false;
       }
 
@@ -57,6 +70,11 @@ service cloud.firestore {
     // the query, only each result, so allow reading a member doc anywhere
     // as long as it is your own.
     match /{path=**}/members/{memberId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // The same for "did they let me in yet?": your own requests, in any group.
+    match /{path=**}/joinRequests/{requestId} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
