@@ -11,6 +11,14 @@ service firebase.storage {
       );
     }
 
+    // startPhotoUpload makes a slot for each photo, and that's where the daily
+    // limit is counted. No slot means the get() fails, which counts as "no".
+    function hasSlot(groupId, fileName) {
+      return firestore.get(
+        /databases/(default)/documents/groups/$(groupId)/uploadSlots/$(fileName)
+      ).data.uid == request.auth.uid;
+    }
+
     // Each member uploads into their own folder inside the group.
     match /groups/{groupId}/uploads/{uid}/{fileName} {
       // Nobody reads photos directly. getPhotoUrls gives members links that
@@ -20,7 +28,8 @@ service firebase.storage {
         && request.auth.uid == uid
         && resource == null
         && request.resource.size < 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.resource.contentType.matches('image/.*')
+        && hasSlot(groupId, fileName);
       // Photos are immutable once uploaded, because a memory points at them.
       // (`resource == null` above means "nothing is stored here yet".)
       allow update, delete: if false;

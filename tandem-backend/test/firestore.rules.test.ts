@@ -131,6 +131,17 @@ describe("join requests", () => {
     });
 });
 
+describe("usage limits", () => {
+  it("nobody can reset their own count or make an upload slot", async () => {
+    await assertFails(setDoc(doc(as("bob"), "usage/bob"), {items: 0}));
+    await assertFails(deleteDoc(doc(as("bob"), "usage/bob")));
+    await assertFails(setDoc(
+      doc(as("bob"), `groups/${G}/uploadSlots/free.jpg`),
+      {uid: "bob"}
+    ));
+  });
+});
+
 describe("invites", () => {
   it("can't be read by clients, even members", () =>
     assertFails(getDoc(doc(as("alice"), "invites/CODE2345"))));

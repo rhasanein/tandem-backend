@@ -32,6 +32,19 @@ Why these choices:
 - **Absent optional values are stored as `null`.** Every profile has the same
   shape, which keeps reads in the app simple.
 
+## usage/{uid}
+
+How much someone has made today, for the daily limits in `limits.ts`.
+
+| Field     | Type   | Notes                                    |
+| --------- | ------ | ---------------------------------------- |
+| `day`     | string | like `2026-01-31`, in UTC. The counts start over when it changes |
+| `groups`, `invites`, `items`, `photos` | number | missing means 0 |
+
+**Written by:** `createGroup`, `createInvite`, `addBucketItem`,
+`startPhotoUpload`, in the same transaction as what they make. **Read by:**
+functions only.
+
 ## groups/{groupId}
 
 | Field         | Type      | Rules                                       |
@@ -187,11 +200,18 @@ metadata.
 `memoryId` is the first 20 hex characters of `sha256(photoPath)`, so one
 upload can only ever become one memory, and retries are safe.
 
+### groups/{groupId}/uploadSlots/{file}
+
+Lets one person (`uid`) upload one photo with this file name. `createdAt` is
+server time.
+
+**Written by:** `startPhotoUpload`. **Read by:** `storage.rules`.
+
 ### Cloud Storage: groups/{groupId}/uploads/{uid}/{file}
 
 Uploaded straight from the app (no function in the middle). `storage.rules`
 allows it only if the uploader is a group member (checked against the
-Firestore member doc), the folder is their own, the file is an image under
+Firestore member doc), the folder is their own, there's an upload slot for the file, the file is an image under
 10 MB, and nothing is stored at that path yet. Nobody can read, overwrite or
 delete directly. Members get links from `getPhotoUrls`, which stop working after
 10 minutes.

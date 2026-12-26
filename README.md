@@ -73,6 +73,7 @@ asks `getPhotoUrls` for links that expire.
 | `leaveGroup` | members (the owner transfers first) | leaves the group; coming back takes a new invite |
 | `addBucketItem` | members | shared or personal item, plus a feed entry |
 | `completeBucketItem` | members (owner only for personal items) | marks it done and logs exactly one feed entry |
+| `startPhotoUpload` | members | gives out a slot to upload one photo to |
 | `createMemory` | members | turns an uploaded photo into a memory, plus a feed entry |
 | `getPhotoUrls` | members | links to up to 30 photos, good for 10 minutes |
 
@@ -95,6 +96,7 @@ Full schema: [`docs/data-model.md`](docs/data-model.md).
 | **The change and its feed entry are written in the same transaction** | The activity feed can't miss or invent events. | Every feature has to remember to log. |
 | **Idempotent operations** (ask to join twice, accept twice, complete twice, retry `createMemory`) | Mobile networks retry, and duplicate taps happen. | Callers check `alreadyAnswered` / `alreadyCompleted` / `alreadyExists`. |
 | **`create()` and deterministic IDs** (uid, invite code, `sha256(photoPath)`) | Uniqueness is enforced by Firestore, not by "check then write". | IDs carry meaning, so changing the scheme means a migration. |
+| **Daily limits per person** (5 groups, 20 invites, 100 items, 20 photos) | One account can't fill the database or run up the bill. The count is saved in the same transaction as the thing it counts. Photos skip the functions, so `storage.rules` only accepts an upload with a slot from `startPhotoUpload`. | One more read and write each time, and one more call per photo. Someone can still make more accounts, and reads aren't limited. |
 | **Direct-to-Storage photo uploads** | Large files never pass through a function. | Abandoned uploads leave orphaned files, which need a cleanup job. |
 | **Denormalized names and titles** (`firstName` on members, `itemTitle` in the feed) | Screens render with one query, because Firestore has no joins. | Renames need fan-out updates. |
 
@@ -141,7 +143,8 @@ You need a Firebase project on the Blaze plan with email/password sign-in, Fires
      --member="serviceAccount:$SA" --role=roles/iam.serviceAccountTokenCreator
    ```
 
-3. Deploy the functions, rules, indexes and web app:
+3. Set a [spend cap on Cloud Functions and a budget alert](https://firebase.google.com/docs/projects/billing/avoid-surprise-bills). The cap pauses the functions, so nothing new gets written. Firestore and Storage don't have caps, only alerts.
+4. Deploy the functions, rules, indexes and web app:
 
    ```bash
    firebase deploy --project PROJECT_ID
@@ -152,7 +155,7 @@ You need a Firebase project on the Blaze plan with email/password sign-in, Fires
 | Suite | What it proves |
 | --- | --- |
 | `*.unit.test.ts` | input validation, with no emulator needed |
-| `profiles` / `groups` / `joinRequests` / `roles` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
+| `profiles` / `groups` / `joinRequests` / `roles` / `limits` / `bucketList` / `memories` | each function through real HTTP calls with real ID tokens: auth, roles, validation, and happy paths |
 | `firestore.rules` / `storage.rules` | what a malicious client could do by skipping our functions: it can't |
 | `concurrency` | invariants hold when 5–10 clients hit the same documents at once. Workers are warmed up first so the calls really race |
 

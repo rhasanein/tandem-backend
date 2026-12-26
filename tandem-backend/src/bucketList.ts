@@ -2,6 +2,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {logActivity} from "./activity";
 import {db} from "./admin";
+import {countTowardsLimit} from "./limits";
 import {runTransaction} from "./transactions";
 import {requirePermission} from "./membership";
 import {requireAuth, requireObject, requireString} from "./validation";
@@ -27,6 +28,7 @@ export const addBucketItem = onCall(async (request) => {
   const itemRef = db.collection(`groups/${groupId}/items`).doc();
   await runTransaction(async (tx) => {
     const me = await requirePermission(tx, groupId, uid, "content:write");
+    await countTowardsLimit(tx, uid, "items");
     tx.create(itemRef, {
       title,
       ownerUid: personal ? uid : null,

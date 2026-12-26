@@ -1,6 +1,7 @@
 import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {db} from "./admin";
+import {countTowardsLimit} from "./limits";
 import {runTransaction} from "./transactions";
 import {
   memberRef,
@@ -30,6 +31,7 @@ export const createGroup = onCall(async (request) => {
   const groupRef = db.collection("groups").doc();
   await runTransaction(async (tx) => {
     const firstName = await requireProfileName(tx, uid);
+    await countTowardsLimit(tx, uid, "groups");
     tx.create(groupRef, {
       name,
       createdBy: uid,

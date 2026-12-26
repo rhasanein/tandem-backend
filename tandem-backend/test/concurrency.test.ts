@@ -1,6 +1,12 @@
 import {randomUUID} from "node:crypto";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import {adminDb, join, newUserWithProfile, TestUser} from "./helpers";
+import {
+  adminDb,
+  join,
+  newUserWithProfile,
+  TestUser,
+  uploadPhoto,
+} from "./helpers";
 
 /**
  * Concurrency tests: many real clients hit the same documents at the same
@@ -24,8 +30,7 @@ beforeAll(async () => {
   const {groupId} = await warmer.call<{groupId: string}>("createGroup", {
     name: "Warm-up",
   });
-  const photoPath = `groups/${groupId}/uploads/${warmer.uid}/warm.jpg`;
-  await warmer.upload(photoPath, new Uint8Array([1]), "image/jpeg");
+  const photoPath = await uploadPhoto(warmer, groupId);
 
   // [function, most simultaneous calls in any test, input]
   const warmups: [string, number, object][] = [
@@ -35,6 +40,7 @@ beforeAll(async () => {
     ["transferOwnership", 5, {groupId, uid: "nobody"}],
     ["leaveGroup", 4, {groupId}],
     ["completeBucketItem", 6, {groupId, itemId: "nothing"}],
+    ["addBucketItem", 10, {groupId, title: "Warm-up"}],
     ["createMemory", 4, {groupId, photoPath}],
   ];
   for (const [name, count, data] of warmups) {
@@ -429,12 +435,32 @@ describe("bucket list under contention", {timeout: 60_000}, () => {
   });
 });
 
+describe("limits under contention", {timeout: 60_000}, () => {
+  it("the last item of the day can only be added once", async () => {
+    const {owner, groupId} = await newGroup();
+    const usage = adminDb.doc(`usage/${owner.uid}`);
+    await usage.update({items: 99});
+
+    const results = await Promise.allSettled(
+      Array.from({length: 6}, (_, i) =>
+        owner.call("addBucketItem", {groupId, title: `Idea ${i}`})
+      )
+    );
+
+    expect(fulfilled(results)).toHaveLength(1);
+    expect(new Set(rejectionCodes(results))).toEqual(
+      new Set(["functions/resource-exhausted"])
+    );
+    const items = await adminDb.collection(`groups/${groupId}/items`).get();
+    expect(items.size).toBe(1);
+    expect((await usage.get()).get("items")).toBe(100);
+  });
+});
+
 describe("memories under contention", {timeout: 60_000}, () => {
   it("retrying createMemory in parallel makes one memory", async () => {
     const {owner, groupId} = await newGroup();
-    const photoPath =
-      `groups/${groupId}/uploads/${owner.uid}/${randomUUID()}.jpg`;
-    await owner.upload(photoPath, new Uint8Array([1, 2, 3]), "image/jpeg");
+    const photoPath = await uploadPhoto(owner, groupId);
 
     const results = await Promise.all(
       Array.from({length: 4}, () =>

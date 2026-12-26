@@ -2,6 +2,7 @@ import {randomInt} from "node:crypto";
 import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {db} from "./admin";
+import {countTowardsLimit} from "./limits";
 import {runTransaction} from "./transactions";
 import {
   creatorCanStillInvite,
@@ -54,6 +55,7 @@ export const createInvite = onCall(async (request) => {
     try {
       await runTransaction(async (tx) => {
         await requirePermission(tx, groupId, uid, "invite:create");
+        await countTowardsLimit(tx, uid, "invites");
         tx.create(db.doc(`invites/${code}`), {
           groupId,
           createdBy: uid,

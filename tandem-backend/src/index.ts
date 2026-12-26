@@ -19,4 +19,4 @@ export {
   revokeInvite,
 } from "./invites";
 export {addBucketItem, completeBucketItem} from "./bucketList";
-export {createMemory, getPhotoUrls} from "./memories";
+export {createMemory, getPhotoUrls, startPhotoUpload} from "./memories";
