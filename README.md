@@ -2,6 +2,12 @@
 
 Tandem is a mobile-first social utility built to help small groups of college friends (especially those nearing graduation) make the most of their remaining time together and in the places that shaped them. Designed for intentional connection, the app enables users to collaboratively track shared experiences, post meaningful memories, and reinforce group identity; tech stack: ReactNative/ TypeScript/ Expo, Firebase
 
+![Two phones side by side: Olivia lets Mia into the group, then Mia completes an item and shares a photo that shows up in Olivia's feed](docs/images/demo.gif)
+
+| Shared bucket list | Activity + memories | Letting people in |
+| --- | --- | --- |
+| <img src="docs/images/bucket-list.png" width="240" alt="The shared bucket list, with one of two items done"> | <img src="docs/images/home.png" width="240" alt="The home feed, with recent activity and a photo memory"> | <img src="docs/images/join-request.png" width="240" alt="The members screen, with Mia waiting to be let in"> |
+
 UI Development on Figma: https://www.figma.com/design/rt0gEEW3a0dtWleSUUn796/Tandem--UI?node-id=0-1&t=G7WktxHOkXiFKwqz-1
 
 ## Origin
@@ -121,6 +127,25 @@ npm run web                                       # terminal 2, or: npm run ios
 With no config, the app connects to the local emulators, so you can sign up,
 create a group and let in a second browser window without a Firebase project.
 To use a phone or a real project, see [`.env.example`](.env.example).
+
+### Deploying
+
+You need a Firebase project on the Blaze plan with email/password sign-in, Firestore and Storage turned on.
+
+1. Put the web app's config in `.env.local` (see [`.env.example`](.env.example)). Without it, the build talks to the local emulators.
+2. Let the functions sign photo links, by giving their service account the Service Account Token Creator role on itself:
+
+   ```bash
+   SA="$(gcloud projects describe PROJECT_ID --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+   gcloud iam service-accounts add-iam-policy-binding "$SA" --project PROJECT_ID \
+     --member="serviceAccount:$SA" --role=roles/iam.serviceAccountTokenCreator
+   ```
+
+3. Deploy the functions, rules, indexes and web app:
+
+   ```bash
+   firebase deploy --project PROJECT_ID
+   ```
 
 ### Tests
 
